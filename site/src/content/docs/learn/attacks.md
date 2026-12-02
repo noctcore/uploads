@@ -52,8 +52,10 @@ built only by the package. No API takes a filename; the original name goes throu
 device name. The local-disk development store never turns a key into a path: each object is one
 file named by the SHA-256 of its key, so no key picks a directory and keys that differ only in
 case stay apart on a case-insensitive disk. It refuses `..`, absolute paths, NUL bytes, Windows
-separators and device names, never follows a symlink, and checks after every write that the file
-landed inside its root.
+separators and device names, never follows a symlink, and refuses the directory swaps it observes.
+It does not defend against another process with write access to its root: such a process can make
+bytes land elsewhere, or a write report done and then be missing. It is a development store, and
+production refuses it at boot.
 
 ## U6
 

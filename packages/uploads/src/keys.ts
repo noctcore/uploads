@@ -77,6 +77,13 @@ export interface ParsedKey {
  * A parsed key that `ownedBy` matched to its owner scope: the only key
  * `downloadUrl` and `openDownload` take. Only `ownedBy` makes one; a raw
  * string or a hand-built object is refused.
+ *
+ * The mark is a module-level WeakSet, so it belongs to one loaded copy of
+ * the package. An app that loads both the ESM and the CJS build (the dual
+ * package hazard) gets keys from one copy refused by the other: downloads
+ * throw, they never serve an unchecked key. Load one build. A global
+ * `Symbol.for` mark was rejected because any code could set it on a
+ * hand-built object, which is the forgery the brand exists to refuse.
  */
 export interface OwnedKey extends ParsedKey {
   readonly owner: string;
