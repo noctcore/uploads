@@ -51,12 +51,16 @@ S3ObjectStore [class]
     list(prefix: string, limit: number, startAfter?: string): Promise<Listing>
     open(key: string, ifMatch: string): Promise<Readable | 'changed'>
     presign(request: PresignRequest): Promise<PresignedUpload>
+    private deleteCurrentObjects
+    private deleteEveryVersion
     private getPinned
+    private keepsVersions
     private policyIsPublic
     private readonly bucket
     private readonly client
     private readonly clock
     private readonly profile
+    private sendDeletes
     putStream(key: string, body: Readable, options: PutOptions): Promise<{ readonly etag: string; }>
     readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
     readonly capabilities: StoreCapabilities
