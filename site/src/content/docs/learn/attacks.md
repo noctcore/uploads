@@ -24,8 +24,9 @@ counting guard fails the stream on the first byte past the declared size.
 
 **Oversized object through a presigned URL.** A presigned PUT that signs only the type lets the
 client upload any size. The store enforces the bind itself: a POST policy with
-`content-length-range` pinned to the exact size (AWS S3, MinIO) or a PUT that signs
-`content-length`, `content-type`, `content-md5` and `if-none-match: *` (Cloudflare R2). The size is
+`content-length-range` pinned to the exact size (AWS S3, RustFS) or a PUT that signs
+`content-length`, `content-type`, `content-md5` and `if-none-match: *` (Cloudflare R2, RustFS); see
+[Object stores](../../build/stores/) for which store gets which. The size is
 checked again at commit.
 
 ## U3

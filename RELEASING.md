@@ -28,8 +28,8 @@ skips versions that already exist on npm.
 A package that is not ready to release keeps `"private": true` in its `package.json`. Changesets
 never publishes a private package, so a push to `main` with no changeset pending cannot publish an
 empty shell. The lane that ships a package removes the flag in the same pull request as the
-package's first changeset. Today `@noctcore/uploads-s3`, `@noctcore/uploads-redis` and
-`@noctcore/uploads-nestjs` are private; `@noctcore/uploads` is publishable.
+package's first changeset. Today `@noctcore/uploads-nestjs` is private; `@noctcore/uploads`,
+`@noctcore/uploads-s3` and `@noctcore/uploads-redis` are publishable.
 
 ## Checks before a release
 
@@ -45,7 +45,7 @@ package's first changeset. Today `@noctcore/uploads-s3`, `@noctcore/uploads-redi
 2. Copy the settings of `noctcore/auth`:
    - the `main` ruleset: pull request required, the required checks
      `build · lint · typecheck · package shape`, `test`, `test · windows`,
-     `integration · minio · rustfs · clamd · redis` and `changeset status`, no force push, no
+     `integration · rustfs · s3rver · clamd · redis` and `changeset status`, no force push, no
      deletion;
    - Actions: "Allow GitHub Actions to create and approve pull requests" on (the Version Packages
      PR), and workflow permissions read-only by default (each workflow asks for what it needs);
@@ -85,8 +85,7 @@ for each.
    (about two days at the time of writing), and then it has to be registered again.
 3. On the package's npm settings, set publishing access to "Require two-factor authentication and
    disallow tokens", so trusted publishing is the only way in.
-4. Run the R2 probe described in the docs (the presigned PUT that signs `content-length`,
-   `content-md5` and `if-none-match`) against a real R2 bucket, and record the result before 0.1.0.
+4. Run [the R2 probe](#the-r2-probe) against a real R2 bucket and record the result before 0.1.0.
 5. Merge the first pull request that carries a changeset into `main`. The release workflow opens the
    Version Packages PR for `0.1.0`; review the changelog and merge it. The workflow publishes every
    package with provenance, tags each and creates the GitHub releases.
@@ -98,3 +97,47 @@ for each.
 - Merge the Version Packages PR. Nothing else publishes.
 - Moving dist-tags needs an interactive npm login with 2FA (trusted publishing only covers
   `npm publish`).
+
+## The R2 probe
+
+CI has no R2 or AWS credentials, so the `r2` profile's bind is proved by the owner before 0.1.0 (and
+again when the profile changes). The probe runs the core's ObjectStore conformance suite and the
+signed PUT cases, header by header, against a real bucket: R2 itself must refuse every tampered
+upload. It is the same code CI runs against RustFS (`packages/uploads-s3/scripts/store-probe.ts`).
+
+1. In the Cloudflare dashboard, create an empty R2 bucket for the probe only (for example
+   `uploads-probe`), and an R2 API token with "Object Read & Write" on that bucket alone. Note the
+   account id, the access key id and the secret access key.
+2. From the repository root, after `bun install` and `bun run build`:
+
+   ```sh
+   PROBE_PROFILE=r2 \
+   PROBE_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com \
+   PROBE_BUCKET=uploads-probe \
+   PROBE_ACCESS_KEY_ID=<access key id> \
+   PROBE_SECRET_ACCESS_KEY=<secret access key> \
+   bun run --filter @noctcore/uploads-s3 probe
+   ```
+
+3. What it proves, each by R2's own answer, with no object left behind:
+   - an exact signed PUT is stored with the declared type;
+   - a body longer or shorter than the signed `content-length` is refused;
+   - a different `Content-Type`, or none, is refused;
+   - a body whose MD5 is not the signed `content-md5`, or a request without it, is refused;
+   - a second PUT to the same URL (`if-none-match: *`), and a PUT without `if-none-match`, are
+     refused;
+   - a PUT with no signature at all is refused;
+   - an expired URL is refused;
+   - a copy pinned to a stale ETag answers `changed`, and a download URL serves the pinned type and
+     disposition even when its query is tampered with.
+
+   It also prints what `inspect()` reads from R2 (`stageExpiration`, `publicAccess`); R2 does not
+   implement every bucket API, so expect `unreadable` where it does not answer, and set
+   `lifecycle: 'external'` or `bucketAccess: 'private-asserted'` accordingly.
+4. Paste the whole output into the release PR (or the issue tracking 0.1.0): the line
+   `store probe: <n> passed, 0 failed`, every `FAIL` line if there are any, and the `inspect` line.
+   Any `FAIL` blocks the release of the `r2` profile. Delete the bucket and the token afterwards;
+   the probe already deletes what it wrote (`store-probe-<id>/`).
+
+The same probe runs against AWS S3 with `PROBE_PROFILE=aws`, `PROBE_REGION=<region>` and no
+`PROBE_ENDPOINT` (POST policy by default; `PROBE_PRESIGN=signed-put` for the other bind).
