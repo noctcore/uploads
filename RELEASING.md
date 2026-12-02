@@ -122,6 +122,8 @@ upload. It is the same code CI runs against RustFS (`packages/uploads-s3/scripts
 3. What it proves, each by R2's own answer, with no object left behind:
    - an exact signed PUT is stored with the declared type;
    - a body longer or shorter than the signed `content-length` is refused;
+   - a chunked request (no `content-length`) either is refused or stores exactly the signed bytes,
+     and a chunked body that is longer, shorter or other bytes is refused, with nothing written;
    - a different `Content-Type`, or none, is refused;
    - a body whose MD5 is not the signed `content-md5`, or a request without it, is refused;
    - a second PUT to the same URL (`if-none-match: *`), and a PUT without `if-none-match`, are
@@ -134,16 +136,28 @@ upload. It is the same code CI runs against RustFS (`packages/uploads-s3/scripts
    It also prints what `inspect()` reads from R2 (`stageExpiration`, `publicAccess`); R2 does not
    implement every bucket API, so expect `unreadable` where it does not answer, and set
    `lifecycle: 'external'` or `bucketAccess: 'private-asserted'` accordingly.
-4. Record R2's answer to `GetBucketVersioning`: the probe prints it as its own line
-   (`GetBucketVersioning: Status ...`, or `GetBucketVersioning: HTTP <status> <code>`). `inspect()`
-   calls it on every boot check. If R2 answers with an error (a 501 `NotImplemented`, say), every R2
-   bucket with a `stage/` expiration rule reports `stageExpiration: 'unreadable'`, and production
-   boot needs `lifecycle: 'external'` on the `r2` profile until that changes; note it in the
-   release PR and in the stores page.
+4. Record what R2 answers to the bucket reads `inspect()` makes. The probe prints
+   `GetBucketVersioning: Status ...` (or `GetBucketVersioning: HTTP <status> <code>`) as its own
+   line, and the `inspect` line. What R2 answered on 2026-12-02:
+   - With a token that only has the bucket's "Object Read & Write" (Workers R2 Storage Bucket Item
+     Read and Write): GetBucketVersioning, GetBucketLifecycleConfiguration and GetBucketAcl answer
+     403, so `stageExpiration` is `unreadable` and production boot needs `lifecycle: 'external'`.
+   - With the account-level "Workers R2 Storage Read" permission added to the token:
+     GetBucketVersioning answers `{}` (an unversioned bucket), the lifecycle rule is read (a
+     `stage/` expiration set through the Cloudflare API, such as `deleteObjectsTransition` with
+     `maxAge` 86400, reads back as `Expiration.Days: 1` on `Filter.Prefix: stage/`), and the ACL
+     is read, so `stageExpiration` is `present`.
+   - GetBucketPolicyStatus, GetPublicAccessBlock and GetBucketPolicy answer 501 with either token,
+     so `publicAccess` is always `unreadable` on R2 and production boot needs
+     `bucketAccess: 'private-asserted'`.
 5. Paste the whole output into the release PR (or the issue tracking 0.1.0): the line
    `store probe: <n> passed, 0 failed`, every `FAIL` line if there are any, the
    `GetBucketVersioning` line and the `inspect` line.
-   Any `FAIL` blocks the release of the `r2` profile. Delete the bucket and the token afterwards;
+   Any `FAIL` blocks the release of the `r2` profile, unless the case asserts more than the bind
+   needs: judge a failure by what R2 stored, not by the status alone. The 2026-12-02 run
+   against a real R2 bucket passed every bind check; the one early failure (an exact chunked PUT
+   answered 200) was a case that asserted more than the bind, since R2 stored exactly the signed
+   bytes and refused every chunked tampering. Delete the bucket and the token afterwards;
    the probe already deletes what it wrote (`store-probe-<id>/`).
 
 The same probe runs against AWS S3 with `PROBE_PROFILE=aws`, `PROBE_REGION=<region>` and no

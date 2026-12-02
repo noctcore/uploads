@@ -109,6 +109,24 @@ In production, `createUploads` reads the bucket through `store.inspect('stage/')
   `IsPublic: false` for a policy that lets anyone read, so on `rustfs` the policy document is read
   instead, and a grant to everyone with a condition is `unreadable`.
 
+### Cloudflare R2
+
+R2 does not implement every bucket API, and what it answers depends on the token. The numbers are
+from the owner-run R2 probe of 2026-12-02, which passed every bind check.
+
+- With only the bucket's "Object Read & Write" permission, GetBucketVersioning,
+  GetBucketLifecycleConfiguration and GetBucketAcl answer 403, so `stageExpiration` is
+  `unreadable`. Boot then needs `lifecycle: 'external'`.
+- Add the account-level "Workers R2 Storage Read" permission to the token and R2 answers
+  GetBucketVersioning (`{}` for an unversioned bucket), the lifecycle rule and the ACL. A `stage/`
+  expiration rule (for example the Cloudflare API's `deleteObjectsTransition` with `maxAge` 86400)
+  then reads back as an expiration in days on the `stage/` prefix, and `stageExpiration` is
+  `present`. A token that can read the lifecycle is a read credential on the account, so grant it
+  only if you want boot to check the rule rather than assert it.
+- GetBucketPolicyStatus, GetPublicAccessBlock and GetBucketPolicy answer 501 with any token, so
+  `publicAccess` is always `unreadable` on R2. Boot needs `bucketAccess: 'private-asserted'`, and
+  you keep the bucket private (no public development URL, no custom domain) yourself.
+
 Whatever the credentials or the store cannot answer (a 403, an API the store does not implement)
 is `unreadable`, never a guess, and boot refuses it until the operator asserts the rule or the
 private bucket (`lifecycle: 'external'`, `bucketAccess: 'private-asserted'`). A network failure or
