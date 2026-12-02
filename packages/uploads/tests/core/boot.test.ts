@@ -106,6 +106,27 @@ describe('createUploads refuses at boot', () => {
     await refuses({ store: memoryObjectStore({ maxObjectBytes: mib(1) }) }, /single-put/u);
   });
 
+  it('a limit that is not a positive safe integer, the scanner stream maximum included', async () => {
+    const scanner = (streamMaxBytes: unknown) =>
+      ({ ...scriptedScanner(), streamMaxBytes }) as ReturnType<typeof scriptedScanner>;
+
+    for (const bad of [undefined, null, 0, -1, 1.5, Number.NaN, Infinity, 2 ** 60, '1000']) {
+      await refuses({ scanner: scanner(bad) }, /streamMaxBytes must be a positive safe integer/u);
+
+      await refuses(
+        { store: productionStore({ maxObjectBytes: bad as number }) },
+        /maxObjectBytes must be a positive safe integer/u,
+      );
+
+      // An orphan option left out takes its default; any value given must be good.
+      if (bad === undefined) continue;
+
+      await refuses({ orphans: { scanCap: bad as number } }, /scanCap/u);
+      await refuses({ orphans: { deleteCapPerScope: bad as number } }, /deleteCapPerScope/u);
+      await refuses({ orphans: { ageFloor: bad as number } }, /ageFloor/u);
+    }
+  });
+
   it("maxBytes above the scanner's stream maximum with scan: 'required'", async () => {
     await refuses({ scanner: scriptedScanner(mib(4)) }, /stream maximum/u);
   });
@@ -175,6 +196,56 @@ describe('createUploads refuses in production', () => {
     await expect(
       createUploads(prod({ store: productionStore({ stageExpiration: 'absent' }) })),
     ).rejects.toThrow(/expiration rule on stage\//u);
+  });
+
+  it('a bucket report that is not exactly present and private: null, {}, unknown, Absent', async () => {
+    const answering = (report: unknown) => {
+      const store = productionStore();
+
+      store.inspect = () => Promise.resolve(report as never);
+
+      return store;
+    };
+
+    for (const report of [
+      null,
+      undefined,
+      {},
+      { stageExpiration: 'unknown', publicAccess: 'unknown' },
+      { stageExpiration: 'Absent', publicAccess: 'private' },
+      { stageExpiration: 'present', publicAccess: 'Public' },
+      { stageExpiration: 'present' },
+      { publicAccess: 'private' },
+    ]) {
+      await expect(
+        createUploads(prod({ store: answering(report) })),
+        JSON.stringify(report),
+      ).rejects.toThrow(UploadsConfigError);
+    }
+
+    // An asserted lifecycle still needs the bucket to answer private, and an
+    // asserted private bucket still refuses one that answers public.
+    await expect(
+      createUploads(prod({ store: answering({ publicAccess: 'unknown' }), lifecycle: 'external' })),
+    ).rejects.toThrow(/answer as private/u);
+
+    await expect(
+      createUploads(
+        prod({
+          store: answering({ stageExpiration: 'present', publicAccess: 'public' }),
+          bucketAccess: 'private-asserted',
+        }),
+      ),
+    ).rejects.toThrow(/answers as public/u);
+
+    await expect(
+      createUploads(
+        prod({
+          store: answering({ stageExpiration: 'present' }),
+          bucketAccess: 'private-asserted',
+        }),
+      ),
+    ).resolves.toHaveProperty('policies');
   });
 
   it("unreadable lifecycle rules unless lifecycle: 'external', which is recorded", async () => {

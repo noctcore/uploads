@@ -60,6 +60,14 @@ function nonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '';
 }
 
+/** A limit is a positive safe integer; anything else (NaN, Infinity, 0, a string, undefined) refuses. */
+function positiveLimit(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0)
+    fail(`${name} must be a positive safe integer, got ${String(value)}`);
+
+  return value;
+}
+
 export function isScannerOff(scanner: Scanner | ScannerOff): scanner is ScannerOff {
   return typeof (scanner as Partial<ScannerOff>).off === 'string';
 }
@@ -85,6 +93,8 @@ function checkPolicies(policies: readonly Policy[]): void {
     if (names.has(policy.name)) fail(`two policies are named "${policy.name}"`);
     if (prefixes.has(policy.prefix)) fail(`two policies share the prefix "${policy.prefix}"`);
 
+    positiveLimit(policy.maxBytes, `policy "${policy.name}" maxBytes`);
+
     names.add(policy.name);
     prefixes.add(policy.prefix);
   }
@@ -107,10 +117,12 @@ function checkScanner(input: BootInput): void {
     return;
   }
 
+  const streamMaxBytes = positiveLimit(scanner.streamMaxBytes, 'scanner streamMaxBytes');
+
   for (const policy of policies) {
-    if (policy.scan === 'required' && policy.maxBytes > scanner.streamMaxBytes) {
+    if (policy.scan === 'required' && policy.maxBytes > streamMaxBytes) {
       fail(
-        `policy "${policy.name}" maxBytes ${policy.maxBytes} is above the scanner's stream maximum ${scanner.streamMaxBytes}`,
+        `policy "${policy.name}" maxBytes ${policy.maxBytes} is above the scanner's stream maximum ${streamMaxBytes}`,
       );
     }
   }
@@ -118,11 +130,12 @@ function checkScanner(input: BootInput): void {
 
 function checkStore(input: BootInput): void {
   const capabilities = input.store.capabilities;
+  const maxObjectBytes = positiveLimit(capabilities.maxObjectBytes, 'store maxObjectBytes');
 
   for (const policy of input.policies) {
-    if (policy.maxBytes > capabilities.maxObjectBytes) {
+    if (policy.maxBytes > maxObjectBytes) {
       fail(
-        `policy "${policy.name}" maxBytes ${policy.maxBytes} is above the store's single-put limit ${capabilities.maxObjectBytes}`,
+        `policy "${policy.name}" maxBytes ${policy.maxBytes} is above the store's single-put limit ${maxObjectBytes}`,
       );
     }
 
@@ -135,10 +148,20 @@ function checkStore(input: BootInput): void {
 }
 
 function checkOrphans(input: BootInput): void {
-  const floor = input.orphans.ageFloor ?? DEFAULT_ORPHAN_AGE_FLOOR;
+  const { orphans } = input;
+
+  const floor =
+    orphans.ageFloor === undefined
+      ? DEFAULT_ORPHAN_AGE_FLOOR
+      : positiveLimit(orphans.ageFloor, 'orphans.ageFloor');
+
   const minimum = ORPHAN_FLOOR_FACTOR * longestGrantTtl(input.policies);
 
-  if (!Number.isInteger(floor) || floor < minimum) {
+  if (orphans.deleteCapPerScope !== undefined)
+    positiveLimit(orphans.deleteCapPerScope, 'orphans.deleteCapPerScope');
+  if (orphans.scanCap !== undefined) positiveLimit(orphans.scanCap, 'orphans.scanCap');
+
+  if (floor < minimum) {
     fail(
       `orphans.ageFloor ${floor} ms is below ${ORPHAN_FLOOR_FACTOR}x the longest grant TTL (${minimum} ms)`,
     );
@@ -159,32 +182,40 @@ async function checkProduction(input: BootInput): Promise<void> {
       'production refuses a process-local grant store: a grant spent on one replica stays live on another',
     );
 
+  // Allowlists: only the one good answer passes. A store that returns null,
+  // {}, 'unknown' or 'Absent' has not said the bucket is safe.
   const needsReport = input.lifecycle === 'checked' || input.bucketAccess === 'checked';
-  const report = needsReport ? await store.inspect(`${STAGE_PREFIX}/`) : null;
+  const report: unknown = needsReport ? await store.inspect(`${STAGE_PREFIX}/`) : null;
 
-  if (input.lifecycle === 'checked') {
-    if (report?.stageExpiration === 'absent')
-      fail(`production refuses a bucket with no expiration rule on ${STAGE_PREFIX}/`);
+  const answers = (typeof report === 'object' && report !== null ? report : {}) as Partial<
+    Record<'stageExpiration' | 'publicAccess', unknown>
+  >;
 
-    if (report?.stageExpiration === 'unreadable') {
+  if (answers.publicAccess === 'public') fail('production refuses a bucket that answers as public');
+
+  if (input.lifecycle === 'checked' && answers.stageExpiration !== 'present') {
+    if (answers.stageExpiration === 'unreadable') {
       fail(
         `the lifecycle rules cannot be read with these credentials; add an expiration rule on ${STAGE_PREFIX}/ and set lifecycle: 'external'`,
       );
     }
+
+    fail(
+      `production refuses a bucket without an expiration rule on ${STAGE_PREFIX}/ (the store answered ${JSON.stringify(answers.stageExpiration) ?? 'nothing'})`,
+    );
   }
 
-  if (input.bucketAccess === 'checked') {
-    if (report?.publicAccess === 'public')
-      fail('production refuses a bucket that answers as public');
+  if (input.bucketAccess !== 'checked' || answers.publicAccess === 'private') return;
 
-    if (report?.publicAccess === 'unreadable') {
-      fail(
-        "the bucket's public access cannot be read with these credentials; confirm it is private and set bucketAccess: 'private-asserted'",
-      );
-    }
+  if (answers.publicAccess === 'unreadable') {
+    fail(
+      "the bucket's public access cannot be read with these credentials; confirm it is private and set bucketAccess: 'private-asserted'",
+    );
   }
 
-  if (report?.publicAccess === 'public') fail('production refuses a bucket that answers as public');
+  fail(
+    `production refuses a bucket that does not answer as private (the store answered ${JSON.stringify(answers.publicAccess) ?? 'nothing'})`,
+  );
 }
 
 /** Run every boot refusal, then record the operator assertions. Throws {@link UploadsConfigError}. */
