@@ -1,6 +1,7 @@
 // The whole app. tests/app.test.ts boots this module as it is, so a provider
 // that cannot be resolved fails in CI instead of at deploy.
 import { Module, type DynamicModule } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
 import { AuthModule } from '@noctcore/auth-nestjs';
 import { JobsModule } from '@noctcore/jobs';
 import type { GrantStore, ObjectStore, Scanner } from '@noctcore/uploads';
@@ -15,6 +16,7 @@ import {
   DocumentController,
   HealthController,
 } from './controllers';
+import { UploadsUnavailableFilter } from './errors';
 import { GRANTS, InfraModule, SCANNER, STORE } from './infra.module';
 import { avatar, document, policies } from './policies';
 import { AVATAR_CLAIMS, DOCUMENT_CLAIMS, RowsModule } from './rows';
@@ -70,6 +72,7 @@ export class AppModule {
         }),
         ...sweeps(config),
       ],
+      providers: [{ provide: APP_FILTER, useClass: UploadsUnavailableFilter }],
       controllers: [
         HealthController,
         AuthController,

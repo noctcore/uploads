@@ -75,7 +75,7 @@ export async function bootApp(options: BootOptions = {}) {
   return { app, config, store, pastGate };
 }
 
-type Method = 'GET' | 'POST';
+type Method = 'GET' | 'POST' | 'DELETE';
 
 export interface Sent {
   readonly status: number;
@@ -108,7 +108,13 @@ export class Browser {
     options: { headers: Record<string, string>; json?: object; bytes?: Buffer },
   ): Promise<Sent> {
     const server = request(this.app.getHttpServer() as Parameters<typeof request>[0]);
-    const pending = method === 'GET' ? server.get(path) : server.post(path);
+
+    const pending =
+      method === 'GET'
+        ? server.get(path)
+        : method === 'DELETE'
+          ? server.delete(path)
+          : server.post(path);
 
     for (const [name, value] of Object.entries(options.headers)) void pending.set(name, value);
 

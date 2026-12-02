@@ -3,7 +3,19 @@
 import type { ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 
-import { Body, Controller, Get, Inject, Logger, Param, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Inject,
+  Logger,
+  NotFoundException,
+  Param,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { RequestMeta } from '@noctcore/auth';
 import { AUTH, AuthMeta, CurrentUser, Public, SessionCookies } from '@noctcore/auth-nestjs';
 import { displayName, type Uploads } from '@noctcore/uploads';
@@ -125,7 +137,16 @@ export class AvatarController {
 
     if (!result.ok) throw uploadRefusal(result.reason);
 
+    const previous = this.rows.avatars.get(user.id);
+
     this.rows.avatars.set(user.id, result.key);
+
+    // The row moved first, so a failed delete leaves an orphan for the
+    // reconciler, never a row pointing at nothing.
+    const old =
+      previous === undefined ? null : this.uploads.parseKey(avatar, previous)?.ownedBy(user.id);
+
+    if (old) await this.uploads.delete(avatar, old);
 
     return { key: result.key, size: result.size, type: result.type };
   }
@@ -182,6 +203,21 @@ export class DocumentController {
         .documentsOf(user.id)
         .map(({ id, name, size, type }) => ({ id, name, size, type })),
     };
+  }
+
+  /** Deletes one document: the row is the authorization, as for downloads. */
+  @Delete(':id')
+  async remove(@Param('id') id: string, @CurrentUser() user: User) {
+    const row = this.rows.documents.get(id);
+
+    const owned =
+      row?.ownerId === user.id ? this.uploads.parseKey(document, row.key)?.ownedBy(user.id) : null;
+
+    if (!owned) throw new NotFoundException({ error: { code: 'not_found' } });
+
+    this.rows.documents.delete(id);
+
+    return { deleted: await this.uploads.delete(document, owned) };
   }
 
   /** Streams the file through the API with attachment, nosniff and a sandbox CSP. */
