@@ -48,6 +48,7 @@ export default defineConfig({
           items: [
             { label: 'Why this exists', link: '/learn/overview/' },
             { label: 'The upload lifecycle', link: '/learn/lifecycle/' },
+            { label: 'The attack table', link: '/learn/attacks/' },
           ],
         },
         {

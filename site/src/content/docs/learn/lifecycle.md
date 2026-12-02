@@ -37,4 +37,27 @@ reason.
 Commit returns the key, size and type. The app writes its own row. The gap between commit and that
 row is covered by the orphan sweep's age floor, never by a reverse index.
 
-The attack table that goes with this lifecycle is part of the docs that follow the first release.
+## Configuration that refuses to start
+
+`createUploads` runs these checks before it returns, so an unsafe setup fails the deploy instead
+of a later upload:
+
+| Unsafe setup | Refusal |
+|---|---|
+| A policy without `types`, `maxBytes` or `prefix` | does not type-check, and `definePolicy` throws |
+| SVG, HTML, script or a wildcard type in `types` | throws unless `allowActiveContent` names a reason |
+| `serve.disposition: 'inline'` with a type that is not a sniffed image | throws |
+| `maxBytes` above the store's single-put limit, or above the scanner's stream maximum with `scan: 'required'` | throws at boot |
+| `scan: 'required'` with the scanner off; a scanner or fence off without a reason | throws at boot |
+| `grantTtl` above 15 minutes, `downloadTtl` above 1 hour | throws |
+| A presigned policy on a store that cannot bind the size | throws at boot |
+| Production without an expiration rule on `stage/` (unless `lifecycle: 'external'`) | throws at boot |
+| Production on a development store, a store that accepts unsigned writes, a copy that ignores the ETag, or a process-local grant store | throws at boot |
+| Production on a bucket that answers as public, or whose access cannot be read without `bucketAccess: 'private-asserted'` | throws at boot |
+| An orphan age floor below 12 times the longest grant TTL | throws at boot |
+
+Every operator assertion that replaces a check (an external lifecycle rule, a private bucket, a
+scanner or a fence switched off, a policy without a scan) is recorded as a `config.asserted` audit
+event at boot.
+
+The attacks this lifecycle is built to stop are in [the attack table](../attacks/).
