@@ -46,11 +46,18 @@ export function signedPutCases(store: S3ObjectStore, prefix: string): Conformanc
       { 'Content-Length': String(longer.length), 'Content-MD5': md5(longer) },
       longer,
     ],
-    [
-      'content-length left out (chunked)',
-      { 'Content-Length': '', 'Transfer-Encoding': 'chunked' },
-      body,
-    ],
+  ];
+
+  // No Content-Length, so the client sends the body chunked. A store may refuse
+  // that outright (RustFS) or take it; what the bind forbids is anything but
+  // the signed bytes ending up stored.
+  const chunked = { 'Content-Length': '', 'Transfer-Encoding': 'chunked' };
+
+  const chunkedTampered: [string, Record<string, string>, Uint8Array][] = [
+    ['a longer chunked body and the signed md5', chunked, longer],
+    ['a longer chunked body and its own md5', { ...chunked, 'Content-MD5': md5(longer) }, longer],
+    ['other chunked bytes of the same length and the signed md5', chunked, other],
+    ['a shorter chunked body and the signed md5', chunked, body.slice(0, body.length - 4)],
   ];
 
   return [
@@ -78,7 +85,26 @@ export function signedPutCases(store: S3ObjectStore, prefix: string): Conformanc
         assert.equal((await store.head(key))?.size, body.length);
       },
     },
-    ...tampered.map(([name, headers, sent]) => ({
+    {
+      name: 'refuses a chunked PUT, or stores exactly the signed bytes and nothing else',
+      async run() {
+        const { key, upload } = await presigned();
+        const response = await sendPresigned(upload, { body, headers: chunked });
+        const head = await store.head(key);
+
+        if (response.status >= 400) {
+          assert.equal(head, null, `refused with ${response.status} but wrote an object`);
+
+          return;
+        }
+
+        assert.ok(head, `answered ${response.status} but stored nothing`);
+        assert.equal(head.size, body.length);
+        assert.equal(head.contentType, 'image/png');
+        assert.equal(head.etag?.replaceAll('"', ''), createHash('md5').update(body).digest('hex'));
+      },
+    },
+    ...[...tampered, ...chunkedTampered].map(([name, headers, sent]) => ({
       name: `refuses a PUT with ${name}, and writes nothing`,
       async run() {
         const { key, upload } = await presigned();
