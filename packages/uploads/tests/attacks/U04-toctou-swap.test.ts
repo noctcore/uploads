@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MemoryObjectStore } from '../../src';
-import { HTML, PNG, presignedUpload, rig, stagingKeys } from '../support';
+import { HTML, JPEG, PNG, presignedUpload, rig, stagingKeys } from '../support';
 
 /** Run `swap` right before the store serves the `n`th call of `method`. */
 function swapBefore(
@@ -104,5 +104,44 @@ describe('U4 bytes-swapped-mid-commit-answer-changed', () => {
     expect(result.ok).toBe(true);
     expect(opened).toEqual([result.ok ? result.key : '']);
     expect(opened[0]?.startsWith('avatars/user-1/')).toBe(true);
+  });
+
+  it("answers 'changed' when the sealed copy sniffs as another type than the staged object", async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+    const readRange = r.store.readRange.bind(r.store);
+
+    // The store serves other leading bytes for the sealed copy than it
+    // copied: the second sniff must catch it, not trust the first.
+    r.store.readRange = async (key, length, etag) =>
+      key.startsWith('avatars/') ? JPEG.subarray(0, length) : readRange(key, length, etag);
+
+    expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toEqual({
+      ok: false,
+      reason: 'changed',
+    });
+
+    expect(r.store.keys()).toEqual([]);
+  });
+
+  it("answers 'size' when the sealed copy has another size than the staged object", async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+    const head = r.store.head.bind(r.store);
+
+    r.store.head = async (key) => {
+      const found = await head(key);
+
+      return key.startsWith('avatars/') && found !== null
+        ? { ...found, size: found.size + 1 }
+        : found;
+    };
+
+    expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toEqual({
+      ok: false,
+      reason: 'size',
+    });
+
+    expect(r.store.keys()).toEqual([]);
   });
 });

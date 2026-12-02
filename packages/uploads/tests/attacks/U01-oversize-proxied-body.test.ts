@@ -77,6 +77,22 @@ describe('U1 oversize-stream-aborts-at-declared-length', () => {
     expect(r.store.keys()).toEqual([]);
   });
 
+  it('refuses transfer-encoding even with a Content-Length that matches the declared size', async () => {
+    const { r, grant } = await proxiedGrant(PDF.length);
+
+    expect(
+      await r.uploads.receive(r.document, {
+        grant,
+        contentType: 'application/octet-stream',
+        contentLength: String(PDF.length),
+        transferEncoding: 'chunked',
+        body: bodyOf(PDF),
+      }),
+    ).toEqual({ ok: false, reason: 'length' });
+
+    expect(r.store.keys()).toEqual([]);
+  });
+
   it('refuses a chunked body and a missing or different Content-Length', async () => {
     const { r, grant } = await proxiedGrant(PDF.length);
     const base = { grant, contentType: 'application/octet-stream', body: bodyOf(PDF) };
