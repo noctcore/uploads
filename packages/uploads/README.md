@@ -45,7 +45,10 @@ const result = await uploads.commit(avatar, { grant: intent.grant, principalId: 
 - **Sniff and scan**: a 64-byte signature table (no decoding, no dependency) and a fail-closed
   scanner port with a clamd INSTREAM client at `@noctcore/uploads/clamd`.
 - **Keys**: built only by the package; `uploads.parseKey(policy, key)?.ownedBy(scope)` is the only
-  way to accept one back, and the only key `downloadUrl` and `openDownload` take.
+  way to accept one back, and the only key `downloadUrl` and `openDownload` take. The owned-key
+  mark lives in the module instance, so load the package once: if one part of an app `import`s it
+  (ESM build) and another `require`s it (CJS build), a key made by one copy is refused by the
+  other. That fails closed (a download throws), never open.
 - **Sweeps**: `sweepStaged()` and `reconcile()` as plain functions for any scheduler, with an age
   floor, report-only until armed.
 - **Refuses to start** on a configuration that cannot keep these promises: see
@@ -54,4 +57,7 @@ const result = await uploads.commit(avatar, { grant: intent.grant, principalId: 
 
 Store adapters prove themselves with the conformance suites in `@noctcore/uploads/testing`
 (`objectStoreConformance`, `grantStoreConformance`). The memory and local-disk stores in the main
-entry are for tests and development; production refuses them at boot.
+entry are for tests and development; production refuses them at boot. The local-disk store keeps
+keys out of paths (one file per key, named by its SHA-256) and refuses the directory swaps it
+observes, but it does not defend against another process with write access to its root: bytes may
+land elsewhere, and a write may report done and then be missing.

@@ -8,7 +8,7 @@ empty shell until its lane lands:
 
 | Package | What it is |
 | --- | --- |
-| `@noctcore/uploads` | The core: policies, keys, grants, sniffing, sealing, sweeps, the memory and local-disk stores, the clamd scanner and the conformance suite. No runtime dependencies. |
+| `@noctcore/uploads` | The core: policies, keys, grants, sniffing, sealing, sweeps, the memory and local-disk stores (development only: production refuses them, and the local-disk store does not defend against another process writing to its root), the clamd scanner and the conformance suite. No runtime dependencies. |
 | `@noctcore/uploads-s3` | The S3 adapter with `aws`, `r2`, `minio` and `rustfs` profiles. |
 | `@noctcore/uploads-redis` | The Redis grant store. |
 | `@noctcore/uploads-nestjs` | The NestJS module, the proxied upload route and the sweeps on `@noctcore/jobs`. |

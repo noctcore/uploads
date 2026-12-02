@@ -160,7 +160,8 @@ export interface Uploads {
    * of the user asking for their own file, or the owner scope your database
    * row records for a file someone may read because the row says so. A raw
    * string from a request is refused, so authorization is never skipped by
-   * passing a key straight through.
+   * passing a key straight through. The key must come from this same loaded
+   * copy of the package (see {@link OwnedKey} on mixing the ESM and CJS builds).
    */
   downloadUrl(policy: Policy, key: OwnedKey, options?: DownloadOptions): Promise<string>;
   /** The object as a stream with download headers; `key` as for {@link Uploads.downloadUrl}. Null when gone. */
