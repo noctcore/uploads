@@ -7,17 +7,21 @@
 // Learn: The attack table, U5 (/uploads/learn/attacks/#u5)
 import { createHash } from 'node:crypto';
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import type { FileHandle } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -213,5 +217,129 @@ describe('local disk store contract details', () => {
     expect(() => localDiskStore({ root: 'relative/dir' })).toThrow(UploadsUsageError);
     await expect(store.presign()).rejects.toThrow(/proxied/u);
     await expect(store.downloadUrl()).rejects.toThrow(/openDownload/u);
+  });
+});
+
+describe('local disk store checks that only a tampered disk reaches', () => {
+  it('refuses a read whose objects directory was swapped between the lookup and the open', async () => {
+    await put('r/a.txt', 'inside');
+
+    const objects = join(root, 'objects');
+    const name = basename(fileOf('r/a.txt'));
+
+    // The swapped-in directory holds a copy, so the open itself succeeds there.
+    copyFileSync(fileOf('r/a.txt'), join(outside, name));
+
+    const internals = store as unknown as { pathOf(key: string): Promise<string> };
+    const pathOf = internals.pathOf.bind(store);
+    let swapped = false;
+
+    internals.pathOf = async (key) => {
+      const path = await pathOf(key);
+
+      renameSync(objects, `${objects}.real`);
+      swapped = trySymlink(outside, objects, 'dir');
+
+      if (!swapped) renameSync(`${objects}.real`, objects);
+
+      return path;
+    };
+
+    const outcome: unknown = await store.head('r/a.txt').catch((error: unknown) => error);
+
+    // Without the symlink privilege (Windows) the swap cannot be set up.
+    if (!swapped) return;
+
+    expect(outcome).toBeInstanceOf(UploadsUsageError);
+    expect(String(outcome)).toMatch(/outside the store root/u);
+  });
+
+  it('refuses to work once objects/ was replaced by another directory', async () => {
+    await put('i/a.txt');
+
+    const objects = join(root, 'objects');
+    const name = basename(fileOf('i/a.txt'));
+
+    renameSync(objects, `${objects}.old`);
+    mkdirSync(objects);
+    copyFileSync(join(`${objects}.old`, name), join(objects, name));
+
+    await expect(store.head('i/a.txt')).rejects.toThrow(/objects directory was replaced/u);
+    await expect(put('i/b.txt')).rejects.toThrow(/objects directory was replaced/u);
+  });
+
+  it('refuses a file whose header holds another key than the one asked for', async () => {
+    await put('h/a.txt', 'aaaa');
+    await put('h/b.txt', 'bbbb');
+    copyFileSync(fileOf('h/b.txt'), fileOf('h/a.txt'));
+
+    await expect(store.head('h/a.txt')).rejects.toThrow(/another key/u);
+  });
+});
+
+describe('local disk store releases what it was given on failure', () => {
+  const emfile = () =>
+    Promise.reject(Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' }));
+
+  it('copy closes the source handle when the temp file cannot be opened', async () => {
+    await put('c/src.txt');
+
+    const head = await store.head('c/src.txt');
+
+    const internals = store as unknown as {
+      openObject(key: string): Promise<{ handle: FileHandle } | null>;
+      writeTemp(): Promise<never>;
+    };
+
+    const openObject = internals.openObject.bind(store);
+    let handle: FileHandle | undefined;
+
+    internals.openObject = async (key) => {
+      const object = await openObject(key);
+
+      handle = object?.handle;
+
+      return object;
+    };
+
+    internals.writeTemp = emfile;
+
+    await expect(
+      store.copy('c/src.txt', 'c/dst.txt', {
+        ifMatch: head?.etag ?? '',
+        contentType: 'text/plain',
+      }),
+    ).rejects.toThrow(/EMFILE/u);
+
+    expect(handle?.fd).toBe(-1);
+  });
+
+  it('putStream destroys the body when the write fails before reading it', async () => {
+    const internals = store as unknown as { writeTemp(): Promise<never> };
+    const body = new Readable({ read: () => undefined });
+
+    internals.writeTemp = emfile;
+
+    await expect(
+      store.putStream('p/a.txt', body, { length: 3, contentType: 'text/plain' }),
+    ).rejects.toThrow(/EMFILE/u);
+
+    expect(body.destroyed).toBe(true);
+  });
+
+  it('putStream destroys the body and refuses with the store error when tmp/ was replaced', async () => {
+    await put('t/first.txt');
+
+    const tmp = join(root, 'tmp');
+    const body = new Readable({ read: () => undefined });
+
+    renameSync(tmp, `${tmp}.old`);
+    mkdirSync(tmp);
+
+    await expect(
+      store.putStream('t/second.txt', body, { length: 3, contentType: 'text/plain' }),
+    ).rejects.toThrow(/tmp directory was replaced/u);
+
+    expect(body.destroyed).toBe(true);
   });
 });

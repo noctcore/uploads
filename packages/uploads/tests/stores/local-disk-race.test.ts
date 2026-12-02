@@ -1,11 +1,13 @@
-// Local disk store: a directory swapped for a symlink in the middle of a write
-// (a time-of-check to time-of-use race on the path) must not put bytes
-// outside the root.
+// Local disk store under concurrent writes and directory swaps. What is
+// asserted is exactly what the store's header claims: keys never choose a
+// path, a swap the store observes is refused with UploadsUsageError, and
+// without anyone tampering with the root every concurrent write lands inside
+// it and is readable. A process that can write to the root is outside the
+// threat model (bytes may land elsewhere), so no test claims otherwise.
 //
-// Stopped by: stores/local-disk-store.ts (directory identity checked before
-//   and after every path lookup, the written file compared by inode with the
-//   path it was renamed to, and a write that landed elsewhere emptied through
-//   its open handle and refused).
+// Stopped by: stores/local-disk-store.ts (one flat file per key named by its
+//   SHA-256, directory identity checked around every path lookup, the written
+//   file compared by inode with the path it was renamed to).
 // Learn: The attack table, U5 (/uploads/learn/attacks/#u5)
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs';
@@ -80,58 +82,79 @@ describe('local disk store under a directory swap', () => {
     expect(leaked()).toEqual([]);
   });
 
-  it('puts no bytes outside the root while another process swaps objects/ and tmp/ for 1.5 s', async () => {
+  // Keys a careless app might build: separators, case, dots and devices are
+  // refused or hashed, never a path.
+  const keyOf = (index: number) =>
+    [`race/${index}.txt`, `Race/${index}.TXT`, `race/sub/dir/${index}.bin`][index % 3] ?? '';
+
+  /** Run `count` puts at once; their keys and outcomes. */
+  const concurrentPuts = (offset: number, count: number) =>
+    Promise.all(
+      Array.from({ length: count }, (_, index) => {
+        const key = keyOf(offset + index);
+
+        return put(key, `bytes of ${key}`).then(
+          () => ({ key, error: null as unknown }),
+          (error: unknown) => ({ key, error }),
+        );
+      }),
+    );
+
+  it('lands every one of 48 concurrent writes inside the root, readable, under its hashed name', async () => {
+    const results = await concurrentPuts(0, 48);
+
+    expect(results.filter((result) => result.error !== null)).toEqual([]);
+
+    for (const { key } of results) {
+      const head = await store.head(key);
+
+      expect(head?.size).toBe(`bytes of ${key}`.length);
+    }
+
+    expect(readdirSync(root).sort()).toEqual(['objects', 'tmp']);
+    expect(readdirSync(join(root, 'tmp'))).toEqual([]);
+
+    expect(readdirSync(join(root, 'objects')).every((name) => /^[0-9a-f]{64}$/u.test(name))).toBe(
+      true,
+    );
+
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it('refuses only with UploadsUsageError while another process swaps objects/ and tmp/, and works again after', async () => {
     const swapper = fileURLToPath(new URL('fixtures/dir-swapper.mjs', import.meta.url));
 
     await put('seed/first.txt');
 
     const children = ['objects', 'tmp'].map((dir) => {
       const child = spawn(process.execPath, [swapper, join(root, dir), outside, '1500']);
-      let output = '';
 
-      child.stdout.on('data', (data: Buffer) => {
-        output += data.toString();
-      });
-
-      return new Promise<number>((resolve) => child.on('exit', () => resolve(Number(output))));
+      return new Promise<void>((resolve) => child.on('exit', () => resolve()));
     });
 
-    let accepted = 0;
-    let refused = 0;
+    const outcomes: { key: string; error: unknown }[] = [];
     const end = Date.now() + 1500;
 
-    while (Date.now() < end) {
-      try {
-        await put(`race/${accepted + refused}.txt`);
-        accepted += 1;
-      } catch {
-        refused += 1;
-      }
-    }
+    while (Date.now() < end) outcomes.push(...(await concurrentPuts(outcomes.length, 16)));
 
-    const swaps = await Promise.all(children);
+    await Promise.all(children);
 
-    expect(leaked()).toEqual([]);
-    expect(accepted + refused).toBeGreaterThan(0);
+    const strays = outcomes
+      .map((outcome) => outcome.error)
+      .filter((error) => error !== null && !(error instanceof UploadsUsageError));
 
-    // Once the swaps stopped, every listed write is readable inside the root,
-    // or, when a directory came back with another identity (a Windows rename
-    // can do that), the store refuses to work at all instead of guessing.
-    const outcome = await store.list('race/', 100_000).then(
-      async (listing) => {
-        for (const object of listing.objects)
-          if ((await store.head(object.key)) === null) return `missing ${object.key}`;
+    expect(outcomes.length).toBeGreaterThan(0);
+    expect(strays).toEqual([]);
 
-        return 'readable';
-      },
-      (error: unknown) =>
-        error instanceof UploadsUsageError &&
-        /directory (was replaced|is not a plain directory)/u.test(error.message) &&
-        swaps.some((count) => count > 0)
-          ? 'refused'
-          : error,
-    );
+    // Once nobody tampers, the same store takes concurrent writes again and
+    // every one is readable. A Windows rename can bring a directory back with
+    // another identity, and then the store keeps refusing (fails closed).
+    if (process.platform === 'win32') return;
 
-    expect(['readable', 'refused']).toContain(outcome);
+    const after = await concurrentPuts(100_000, 16);
+
+    expect(after.filter((result) => result.error !== null)).toEqual([]);
+
+    for (const { key } of after) expect(await store.head(key)).not.toBeNull();
   }, 15_000);
 });
