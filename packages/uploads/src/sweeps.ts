@@ -12,7 +12,7 @@
  * until it is armed, caps deletes per scope and says when it saw only part of
  * the prefix.
  */
-import { parseKey, scopePrefix } from './keys';
+import { parseKey, scopePrefix, stagingScopePrefix } from './keys';
 import { STAGE_PREFIX, type Policy } from './policy';
 import type { AuditHook } from './ports/audit';
 import type { ClaimIndex } from './ports/claim-index';
@@ -115,6 +115,12 @@ export interface ReconcileOptions {
   readonly claimIndex: ClaimIndex;
   /** Report only unless true. */
   readonly armed: boolean;
+  /**
+   * Where to start in the policy's prefix: a key (list only keys after it) or
+   * null (the start). Left out, the uploads instance continues where its last
+   * run for the policy stopped.
+   */
+  readonly startAfter?: string | null;
 }
 
 export interface ReconcileSettings {
@@ -126,7 +132,10 @@ export interface ReconcileSettings {
 
 export interface ReconcileResult {
   readonly listed: number;
+  /** True when the run stopped at `scanCap` with more of the prefix after it. */
   readonly truncated: boolean;
+  /** The last key this run looked at when it stopped early, else null: where the next run starts. */
+  readonly resumeAfter: string | null;
   /** Under the prefix but not a key this package builds for the policy: never deleted. */
   readonly foreign: number;
   /** Younger than the age floor. */
@@ -145,14 +154,24 @@ export interface ReconcileResult {
   readonly armed: boolean;
 }
 
-/** List a policy's sealed objects, ask the claim index, and delete (when armed) what nothing claims. */
+/**
+ * List a policy's sealed objects (up to `scanCap` keys, from just after
+ * `startAfter`), ask the claim index, and delete (when armed) what nothing
+ * claims. A prefix larger than `scanCap` is covered over several runs: a run
+ * that stops early returns `resumeAfter`, and the next one starts there.
+ */
 export async function reconcile(
   deps: SweepDeps,
   policy: Policy,
   settings: ReconcileSettings,
   options: ReconcileOptions,
 ): Promise<ReconcileResult> {
-  const listing = await deps.store.list(`${policy.prefix}/`, settings.scanCap);
+  const listing = await deps.store.list(
+    `${policy.prefix}/`,
+    settings.scanCap,
+    options.startAfter ?? undefined,
+  );
+
   const now = deps.clock.now();
   const restoredAt = settings.restoreMarker === null ? null : await settings.restoreMarker();
   const candidates: { readonly object: ListedObject; readonly scope: string }[] = [];
@@ -207,6 +226,7 @@ export async function reconcile(
   return {
     listed: listing.objects.length,
     truncated: listing.truncated,
+    resumeAfter: listing.truncated ? (listing.objects.at(-1)?.key ?? null) : null,
     foreign,
     young,
     undated,
@@ -220,11 +240,19 @@ export async function reconcile(
   };
 }
 
-/** Delete every object of one scope under a policy (account erasure). Throws on any per-key failure. */
+/**
+ * Delete every object of one scope under a policy (account erasure): the
+ * sealed objects and the staged ones an unfinished upload left. Throws on any
+ * per-key failure. A store that keeps object versions removes them too (the
+ * port's `deletePrefix` promises that).
+ */
 export async function purgeScope(
   store: ObjectStore,
   policy: Policy,
   scope: string,
 ): Promise<number> {
-  return store.deletePrefix(scopePrefix(policy, scope));
+  const sealed = await store.deletePrefix(scopePrefix(policy, scope));
+  const staged = await store.deletePrefix(stagingScopePrefix(policy, scope));
+
+  return sealed + staged;
 }

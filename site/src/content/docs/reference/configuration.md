@@ -57,7 +57,7 @@ Sizes and durations: `kib`, `mib`, `seconds`, `minutes`, `hours` from `@noctcore
 | `downloadUrl`, `openDownload` | `disposition` | `'attachment'` on an inline policy; `'inline'` on an attachment policy is refused |
 | `downloadUrl` | `ttl` | at most the policy's `downloadTtl` |
 | `sweepStaged` | `limit`, `startAfter` | keys per run (default 1000); where to start (default: where the last run stopped) |
-| `reconcile` | `claimIndex`, `armed` | required; nothing is deleted until `armed: true` |
+| `reconcile` | `claimIndex`, `armed`, `startAfter` | required; nothing is deleted until `armed: true`; where to start (default: where the last run for the policy stopped) |
 
 ## clamd (`@noctcore/uploads/clamd`)
 

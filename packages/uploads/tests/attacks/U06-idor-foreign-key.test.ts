@@ -113,4 +113,21 @@ describe('U6 foreign-key-refused-on-attach-and-delete', () => {
     await expect(r.uploads.delete(r.document, own)).rejects.toThrow(/not a key of policy/u);
     expect(r.store.keys()).toEqual([key]);
   });
+
+  it("purgeScope also deletes the scope's staged objects and no other scope's", async () => {
+    const r = await rig();
+
+    await presignedUpload(r, PNG, { principalId: 'user-1', scope: 'user-1' });
+    await presignedUpload(r, PNG, { principalId: 'user-10', scope: 'user-10' });
+
+    const committed = await r.uploads.commit(r.avatar, {
+      grant: await presignedUpload(r, PNG, { principalId: 'user-1', scope: 'user-1' }),
+      principalId: 'user-1',
+    });
+
+    expect(committed.ok).toBe(true);
+    expect(await r.uploads.purgeScope(r.avatar, 'user-1')).toBeGreaterThanOrEqual(1);
+    expect(r.store.keys().filter((key) => key.includes('/user-1/'))).toEqual([]);
+    expect(r.store.keys().some((key) => key.includes('/user-10/'))).toBe(true);
+  });
 });
