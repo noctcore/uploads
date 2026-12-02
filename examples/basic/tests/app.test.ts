@@ -99,6 +99,41 @@ describe('AppModule', () => {
 
     expect(served.status).toBe(200);
     expect(served.headers).toMatchObject({ 'content-type': 'image/png' });
+
+    // A new avatar replaces the old one, and the old object is deleted.
+    const next = await browser.send('POST', '/avatar/intent', {
+      size: PNG.length,
+      type: 'image/png',
+      md5: md5(PNG),
+    });
+
+    await store.send(next.body['upload'] as PresignedUpload, { body: PNG });
+
+    const replaced = await browser.send('POST', '/avatar/commit', { grant: next.body['grant'] });
+
+    expect(replaced.status).toBe(201);
+    expect(store.keys()).not.toContain(commit.body['key']);
+    expect(store.keys()).toContain(replaced.body['key']);
+
+    // A store outage is 503 unavailable, never 500.
+    const presign = store.presign.bind(store);
+
+    store.presign = () => Promise.reject(new Error('ECONNREFUSED'));
+
+    try {
+      const down = await browser.send('POST', '/avatar/intent', {
+        size: PNG.length,
+        type: 'image/png',
+        md5: md5(PNG),
+      });
+
+      expect(down).toMatchObject({
+        status: 503,
+        body: { error: { code: 'unavailable', retryable: true } },
+      });
+    } finally {
+      store.presign = presign;
+    }
   });
 
   it('avatar: an HTML file declared as a PNG is refused at commit', async () => {
@@ -153,10 +188,11 @@ describe('AppModule', () => {
     expect(download.headers['content-disposition']).toMatch(/^attachment;/u);
   });
 
-  it("document: another user's id downloads nothing", async () => {
+  it("document: another user's id downloads and deletes nothing; the owner deletes it", async () => {
     const owner = await signedIn(app);
     const other = await signedIn(app);
     const path = await documentIntent(owner, PDF);
+    const before = new Set(store.keys());
 
     await owner.raw('POST', path, {
       headers: {
@@ -169,8 +205,21 @@ describe('AppModule', () => {
     });
 
     const [row] = (await owner.send('GET', '/documents')).body['documents'] as { id: string }[];
+    const id = row?.id ?? '';
+    const key = store.keys().find((stored) => !before.has(stored)) ?? '';
 
-    expect((await other.send('GET', `/documents/${row?.id ?? ''}/download`)).status).toBe(404);
+    expect(key).toMatch(/^docs\//u);
+    expect((await other.send('GET', `/documents/${id}/download`)).status).toBe(404);
+    expect((await other.send('DELETE', `/documents/${id}`)).status).toBe(404);
+    expect(store.keys()).toContain(key);
+
+    expect(await owner.send('DELETE', `/documents/${id}`)).toMatchObject({
+      status: 200,
+      body: { deleted: true },
+    });
+
+    expect(store.keys()).not.toContain(key);
+    expect((await owner.send('GET', '/documents')).body['documents']).toEqual([]);
   });
 
   it('document: a store that fails mid download ends the response instead of hanging', async () => {
