@@ -348,6 +348,48 @@ describe('downloads', () => {
   });
 });
 
+describe('stat and delete', () => {
+  it('stat answers size, the pinned type and last modified for an owned key, null when gone', async () => {
+    const r = await rig();
+
+    const result = await r.uploads.commit(r.avatar, {
+      grant: await presignedUpload(r, PNG),
+      principalId: 'user-1',
+    });
+
+    const key = owned(r, r.avatar, result.ok ? result.key : '');
+    const stat = await r.uploads.stat(r.avatar, key);
+
+    expect(stat).toMatchObject({ key: key.key, size: PNG.length, type: 'image/png' });
+    expect(stat?.lastModified).toBeInstanceOf(Date);
+
+    const missing = owned(r, r.avatar, 'avatars/user-1/00000000-0000-4000-8000-000000000000.png');
+
+    expect(await r.uploads.stat(r.avatar, missing)).toBeNull();
+  });
+
+  it('delete removes one owned object, says whether it existed and leaves the rest', async () => {
+    const r = await rig();
+    const keys: string[] = [];
+
+    for (let i = 0; i < 2; i += 1) {
+      const result = await r.uploads.commit(r.avatar, {
+        grant: await presignedUpload(r, PNG),
+        principalId: 'user-1',
+      });
+
+      keys.push(result.ok ? result.key : '');
+    }
+
+    const [first = '', second = ''] = keys;
+
+    expect(await r.uploads.delete(r.avatar, owned(r, r.avatar, first))).toBe(true);
+    expect(await r.uploads.delete(r.avatar, owned(r, r.avatar, first))).toBe(false);
+    expect(r.store.keys()).toEqual([second]);
+    expect(await r.uploads.stat(r.avatar, owned(r, r.avatar, first))).toBeNull();
+  });
+});
+
 describe('documentPolicy fixture', () => {
   it('is proxied only', () => {
     expect(documentPolicy().shapes).toEqual(['proxied']);

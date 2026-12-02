@@ -157,6 +157,17 @@ export interface ProxiedDownload {
   readonly headers: Readonly<Record<string, string>>;
 }
 
+/** What `stat` knows about one sealed object. */
+export interface UploadStat {
+  readonly key: string;
+  /** Bytes as stored. */
+  readonly size: number;
+  /** The type the key pins (the one downloads serve), never the uploader's claim. */
+  readonly type: string;
+  /** The store's own clock; null when the store did not say. */
+  readonly lastModified: Date | null;
+}
+
 export interface Uploads {
   readonly policies: readonly Policy[];
   intent(policy: Policy, input: IntentInput): Promise<IntentResult>;
@@ -179,6 +190,17 @@ export interface Uploads {
     key: OwnedKey,
     options?: Omit<DownloadOptions, 'ttl'>,
   ): Promise<ProxiedDownload | null>;
+  /**
+   * Size, pinned type and last modified of one sealed object, or null when it
+   * is gone. `key` as for {@link Uploads.downloadUrl}: a raw string is refused.
+   */
+  stat(policy: Policy, key: OwnedKey): Promise<UploadStat | null>;
+  /**
+   * Delete one sealed object and say whether it existed. `key` as for
+   * {@link Uploads.downloadUrl}: a raw string is refused, so a client can
+   * never delete what it names. Deleting a missing key resolves false.
+   */
+  delete(policy: Policy, key: OwnedKey): Promise<boolean>;
   purgeScope(policy: Policy, scope: string): Promise<number>;
   /**
    * Delete staged objects older than the longest grant TTL plus 1 h, looking
@@ -210,6 +232,7 @@ const OCTET_STREAM = 'application/octet-stream';
 /** What a caller must check before passing an owned key, per use. */
 const OWNED_KEY_USES = {
   downloads: 'check who may read it first',
+  'stat and delete': 'check who may reach it first',
 } as const;
 
 const MD5_BASE64 = /^[A-Za-z0-9+/]{22}==$/u;
@@ -720,6 +743,29 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
       if (body === 'changed') return null;
 
       return { body, headers: downloadHeaders(parsed.type, disposition, head.size) };
+    },
+
+    async stat(policy, key) {
+      const parsed = resolveOwned(policy, key, 'stat and delete');
+      const head = await store.head(parsed.key);
+
+      if (head === null) return null;
+
+      return {
+        key: parsed.key,
+        size: head.size,
+        type: parsed.type,
+        lastModified: head.lastModified,
+      };
+    },
+
+    async delete(policy, key) {
+      const parsed = resolveOwned(policy, key, 'stat and delete');
+      const existed = (await store.head(parsed.key)) !== null;
+
+      await store.delete(parsed.key);
+
+      return existed;
     },
 
     purgeScope: (policy, scope) => sweeps.purgeScope(store, registered(policy), scope),

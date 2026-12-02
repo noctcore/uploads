@@ -5,7 +5,8 @@
 // file.
 //
 // Stopped by: keys.ts `parseKey(...).ownedBy(scope)` (exact key shape, then
-//   the owner check), uploads.ts (downloads take only a key `ownedBy` made;
+//   the owner check), uploads.ts (downloads, `stat` and `delete` take only a
+//   key `ownedBy` made;
 //   a grant is bound to its principal and scope, and another principal's
 //   commit burns it).
 // Learn: The attack table, U6 (/uploads/learn/attacks/#u6)
@@ -87,5 +88,29 @@ describe('U6 foreign-key-refused-on-attach-and-delete', () => {
 
     expect(await r.uploads.purgeScope(r.avatar, 'user-1')).toBe(1);
     expect(r.store.keys().every((key) => key.startsWith('avatars/user-10/'))).toBe(true);
+  });
+
+  it('stat and delete take only a key ownedBy made, and never reach another policy', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+    const result = await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' });
+    const key = result.ok ? result.key : '';
+    const parsed = r.uploads.parseKey(r.avatar, key);
+    const lookAlike = { ...parsed, owner: 'user-1' } as OwnedKey;
+
+    for (const unchecked of [key, parsed, lookAlike, null] as OwnedKey[]) {
+      await expect(r.uploads.stat(r.avatar, unchecked)).rejects.toThrow(/ownedBy/u);
+      await expect(r.uploads.delete(r.avatar, unchecked)).rejects.toThrow(/ownedBy/u);
+    }
+
+    // user-2 asking for user-1's key gets no owned key to pass at all.
+    expect(parsed?.ownedBy('user-2')).toBeNull();
+
+    // An owned key of one policy is refused under another.
+    const own = parsed?.ownedBy('user-1') as OwnedKey;
+
+    await expect(r.uploads.stat(r.document, own)).rejects.toThrow(/not a key of policy/u);
+    await expect(r.uploads.delete(r.document, own)).rejects.toThrow(/not a key of policy/u);
+    expect(r.store.keys()).toEqual([key]);
   });
 });
