@@ -1,7 +1,6 @@
 {
   "name": "@noctcore/uploads-redis",
   "version": "0.0.0",
-  "private": true,
   "description": "Redis grant store for @noctcore/uploads: single-use upload grants stored hashed, spent with one GETDEL.",
   "license": "MIT",
   "type": "module",
