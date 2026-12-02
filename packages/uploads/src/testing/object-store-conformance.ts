@@ -8,8 +8,10 @@
  *
  * The presign cases need a way to perform the upload as a client would
  * (`context.send`); the unsigned-write case needs `context.sendUnsigned`; the
- * download case needs `context.fetchDownload`. Cases whose hook or capability
- * is missing are left out, and `objectStoreConformance.skipped` names them.
+ * download cases need `context.fetchDownload`. A hook the store's
+ * capabilities call for that is missing FAILS the run, unless `context.skip`
+ * names that group of cases; a skip naming a hook that was given fails too.
+ * `objectStoreConformance.skipped` lists what a context skipped, for CI logs.
  *
  * Guide: Build, "Writing a store adapter".
  */
@@ -28,6 +30,9 @@ export interface PresignedSendInput {
   readonly fields?: Readonly<Record<string, string>>;
 }
 
+/** Groups of cases a context may skip, each by name, when it cannot provide the hook. */
+export type SkippableConformance = 'presign-binds' | 'unsigned-put-refused' | 'download-pins';
+
 export interface ObjectStoreConformanceContext {
   /** First key segment for every case, so a shared bucket stays tidy. Default `conformance`. */
   readonly prefix?: string;
@@ -44,6 +49,39 @@ export interface ObjectStoreConformanceContext {
   readonly fetchDownload?: (
     url: string,
   ) => Promise<{ readonly status: number; readonly headers: Readonly<Record<string, string>> }>;
+  /**
+   * Case groups this context deliberately leaves out (a development store
+   * with no download URLs, a CI job without network access). Anything the
+   * store's capabilities call for and this list does not name must have its
+   * hook, or the run fails.
+   */
+  readonly skip?: readonly SkippableConformance[];
+}
+
+/** Which hook each skippable group needs, and whether this store's capabilities call for it. */
+function requiredHooks(
+  store: ObjectStore,
+  context: ObjectStoreConformanceContext,
+): { readonly group: SkippableConformance; readonly hook: string; readonly given: boolean }[] {
+  return [
+    ...(store.capabilities.presign === 'none'
+      ? []
+      : [{ group: 'presign-binds' as const, hook: 'send', given: context.send !== undefined }]),
+    ...(store.capabilities.enforcesSignatures
+      ? [
+          {
+            group: 'unsigned-put-refused' as const,
+            hook: 'sendUnsigned',
+            given: context.sendUnsigned !== undefined,
+          },
+        ]
+      : []),
+    {
+      group: 'download-pins' as const,
+      hook: 'fetchDownload',
+      given: context.fetchDownload !== undefined,
+    },
+  ];
 }
 
 const encoder = new TextEncoder();
@@ -104,7 +142,64 @@ export function objectStoreConformance(
     return { ...head, etag: head.etag };
   };
 
+  const skip = new Set(context.skip ?? []);
+
   const cases: ConformanceCase[] = [
+    {
+      name: 'every hook the capabilities call for is given or explicitly skipped',
+      run: () =>
+        Promise.resolve().then(() => {
+          for (const { group, hook, given } of requiredHooks(store, context)) {
+            assert.ok(
+              given || skip.has(group),
+              `the ${group} cases need context.${hook}: pass it, or name '${group}' in context.skip`,
+            );
+
+            assert.ok(
+              !(given && skip.has(group)),
+              `context.skip names '${group}' but context.${hook} is given: run the cases`,
+            );
+          }
+        }),
+    },
+    {
+      name: 'inspect answers the bucket report with known values only',
+      async run() {
+        const report = await store.inspect('stage/');
+
+        assert.ok(
+          ['present', 'absent', 'unreadable'].includes(report.stageExpiration),
+          `stageExpiration ${String(report.stageExpiration)}`,
+        );
+
+        assert.ok(
+          ['private', 'public', 'unreadable'].includes(report.publicAccess),
+          `publicAccess ${String(report.publicAccess)}`,
+        );
+      },
+    },
+    {
+      name: 'keys are case-sensitive: keys differing only in case are two objects',
+      async run() {
+        const base = `${root}/${uniqueId('case')}`;
+        const upper = `${base}/Alice/a.bin`;
+        const lower = `${base}/alice/a.bin`;
+
+        await put(upper, bytesOf('upper'));
+        await put(lower, bytesOf('lower bytes'));
+
+        assert.equal((await headOf(upper)).size, 5);
+        assert.equal((await headOf(lower)).size, 11);
+
+        assert.deepEqual(
+          (await store.list(`${base}/alice/`, 10)).objects.map((object) => object.key),
+          [lower],
+        );
+
+        assert.equal(await store.deletePrefix(`${base}/alice/`), 1);
+        assert.equal((await headOf(upper)).size, 5);
+      },
+    },
     {
       name: 'declares coherent capabilities',
       run() {
@@ -542,43 +637,67 @@ export function objectStoreConformance(
   const fetchDownload = context.fetchDownload;
 
   if (fetchDownload !== undefined) {
-    cases.push({
-      name: 'downloadUrl pins the response type and disposition',
-      async run() {
-        const target = key('served.txt');
+    const pinned = async () => {
+      const target = key('served.txt');
 
-        await put(target, bytesOf('<html>not html</html>'), 'text/html');
+      await put(target, bytesOf('<html>not html</html>'), 'text/html');
 
-        const url = await store.downloadUrl(target, {
-          contentType: 'text/plain',
-          contentDisposition: 'attachment; filename="a.txt"',
-          expiresInSeconds: 60,
-        });
+      return store.downloadUrl(target, {
+        contentType: 'text/plain',
+        contentDisposition: 'attachment; filename="a.txt"',
+        expiresInSeconds: 60,
+      });
+    };
 
-        const response = await fetchDownload(url);
+    cases.push(
+      {
+        name: 'downloadUrl pins the response type and disposition',
+        async run() {
+          const response = await fetchDownload(await pinned());
 
-        assert.equal(response.status, 200);
-        assert.equal(response.headers['content-type'], 'text/plain');
-        assert.equal(response.headers['content-disposition'], 'attachment; filename="a.txt"');
+          assert.equal(response.status, 200);
+          assert.equal(response.headers['content-type'], 'text/plain');
+          assert.equal(response.headers['content-disposition'], 'attachment; filename="a.txt"');
+        },
       },
-    });
+      {
+        name: 'download-pin-tampering: response overrides added or changed after signing are not honoured',
+        async run() {
+          const url = new URL(await pinned());
+          const added = new URL(url);
+          const changed = new URL(url);
+
+          added.searchParams.append('response-content-type', 'text/html');
+          added.searchParams.append('response-content-disposition', 'inline');
+          changed.searchParams.set('response-content-type', 'text/html');
+          changed.searchParams.set('response-content-disposition', 'inline');
+
+          for (const tampered of [added, changed]) {
+            const response = await fetchDownload(tampered.toString());
+
+            assert.ok(
+              response.status >= 400 ||
+                (response.headers['content-type'] === 'text/plain' &&
+                  response.headers['content-disposition'] === 'attachment; filename="a.txt"'),
+              `a tampered download answered ${response.status} as ${String(response.headers['content-type'])}`,
+            );
+          }
+        },
+      },
+    );
   }
 
   return cases;
 }
 
-/** The hostile cases a store's context left out, so a CI log says what was not proved. */
+/** The case groups a context skipped by name, so a CI log says what was not proved. */
 objectStoreConformance.skipped = (
   store: ObjectStore,
   context: ObjectStoreConformanceContext = {},
 ): string[] => {
-  const skipped: string[] = [];
+  const skip = new Set(context.skip ?? []);
 
-  if (store.capabilities.presign !== 'none' && context.send === undefined)
-    skipped.push('presign binds (no send hook)');
-  if (store.capabilities.enforcesSignatures && context.sendUnsigned === undefined)
-    skipped.push('unsigned-put-refused (no sendUnsigned hook)');
-  if (context.fetchDownload === undefined) skipped.push('download pins (no fetchDownload hook)');
-
-  return skipped;
+  return requiredHooks(store, context)
+    .filter(({ group, given }) => !given && skip.has(group))
+    .map(({ group, hook }) => `${group} (no ${hook} hook)`);
 };
