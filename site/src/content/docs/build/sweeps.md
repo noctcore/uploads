@@ -67,17 +67,33 @@ metrics.
 
 ## Erasing a scope
 
-`uploads.purgeScope(policy, scope)` erases everything one scope (usually one user) holds under a
-policy and returns how many keys it removed. It deletes the sealed objects under the policy's prefix
-and the staged objects of the same scope under `stage/<policy>/<scope>/`, so an upload that was
-never committed does not outlive the account. It throws when any delete fails; resolving means
-nothing of the scope is left in the bucket.
+`uploads.purgeScope(policy, scope)` deletes everything one scope (usually one user) holds under a
+policy at the moment it runs and returns how many keys held a current object. It deletes the sealed
+objects under the policy's prefix and the staged objects of the same scope under
+`stage/<policy>/<scope>/`. It throws when any delete fails, and resolving means nothing of the scope
+was left under those two prefixes when it finished listing them.
+
+That is a statement about the bucket at that moment, not about the account's uploads. An upload in
+flight can still write after it: a presigned URL or POST policy the scope already holds can put an
+object into `stage/<policy>/<scope>/` until the URL expires (at most the longest grant TTL), and a
+commit that is already running can copy a staged object into the sealed prefix after the purge
+listed it. So erase in this order:
+
+1. Revoke the principal's grants: bump the session epoch your `EpochFence` reads (with
+   `@noctcore/auth`, revoking the user's sessions does it). Every grant minted before the bump is
+   refused at `commit` and `receive`, so no new object gets sealed.
+2. Call `purgeScope`.
+3. Wait out the longest grant TTL (the window in which an already signed URL can still write into
+   `stage/`), then call `purgeScope` again, or let `sweepStaged` and the orphan reconciler collect
+   what lands there later. Staged objects are never served and the sealed prefix cannot grow once
+   the epoch moved, so the window is bounded by the TTL.
 
 On a versioned bucket (versioning `Enabled` or `Suspended`) the S3 store lists every object version
 and delete marker under the prefix and deletes them by version id, so nothing of the scope stays
 readable by version id either. When the store cannot say whether the bucket is versioned, it takes
-the safe side and deletes by version. Unversioned buckets are untouched by this and delete the
-current objects as before.
+the safe side and deletes by version. Unversioned buckets, and Cloudflare R2 (which has no object
+versioning and is never asked about it), delete the current objects as before. The permissions the
+version path needs are listed under [Object stores](../stores/#erasing-a-prefix).
 
 What it cannot do: backups, replicas and snapshots of the bucket, a CDN cache that already holds a
 download, and copies your own code made elsewhere. A plain `delete` on a versioned bucket (the
