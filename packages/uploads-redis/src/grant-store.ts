@@ -14,7 +14,11 @@
  *   at the first call (or at `verify()` during boot), instead of an "unknown
  *   command" in the middle of a commit.
  * - An outage read as "no such grant": every Redis error throws, `take`
- *   answers null only when Redis said the key does not exist.
+ *   answers null only when Redis said the key does not exist. The core turns
+ *   the throw into `UploadsUnavailableError` (source `grant_store`).
+ * - A grant put back twice: after a commit that sealed nothing, the core puts
+ *   the grant back with `create` (SET NX PX, the remaining TTL), so it is
+ *   live once more and still taken exactly once.
  *
  * The store never sees a grant secret: the core hands it `sha256(secret)` as
  * the id and an already serialized record, and both are stored as given.
