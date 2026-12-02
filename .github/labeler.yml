@@ -1,0 +1,42 @@
+# Path based labels for pull requests, applied by .github/workflows/labeler.yml.
+# Names match the repo labels (gh label list); the labeler never creates one.
+
+'pkg: uploads':
+  - changed-files:
+      - any-glob-to-any-file: ['packages/uploads/**']
+
+'pkg: uploads-s3':
+  - changed-files:
+      - any-glob-to-any-file: ['packages/uploads-s3/**']
+
+'pkg: uploads-redis':
+  - changed-files:
+      - any-glob-to-any-file: ['packages/uploads-redis/**']
+
+'pkg: uploads-nestjs':
+  - changed-files:
+      - any-glob-to-any-file: ['packages/uploads-nestjs/**']
+
+'area: testing':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'packages/*/tests/**'
+          - 'packages/*/vitest*.config.ts'
+          - 'docker-compose.yml'
+
+'area: docs':
+  - changed-files:
+      - any-glob-to-any-file:
+          # Not **/*.md: every changeset in .changeset/ is Markdown too.
+          - '*.md'
+          - 'docs/**'
+          - 'packages/*/README.md'
+          - 'site/**'
+          - 'assets/brand/**'
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
+          - 'scripts/**'
+          - 'eslint.config.js'

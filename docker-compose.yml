@@ -1,0 +1,71 @@
+# Real services for the integration suites of the packages that need them.
+# Ports are offset from the defaults so local MinIO and Redis keep running.
+#   docker compose up -d --wait
+#   bun run test:integration
+#
+# - minio, rustfs: the two S3 stores the conformance suite runs against. Both
+#   take the throwaway credentials from .env.example; they protect nothing.
+#   The suites create their own buckets.
+# - clamd: ClamAV's daemon on its default TCP port, for the scanner adapter.
+#   The first start downloads the signatures, which takes a few minutes; the
+#   health check waits for it.
+# - redis: the grant store. The single-use guarantee needs GETDEL, so Redis
+#   6.2 or later.
+services:
+  minio:
+    # The community image is no longer published under minio/minio on Docker
+    # Hub; this is the last release (2025-04-22), kept for tests only.
+    image: bitnamilegacy/minio:2025.4.22
+    environment:
+      MINIO_ROOT_USER: uploads-test
+      MINIO_ROOT_PASSWORD: uploads-test-secret
+      MINIO_DEFAULT_BUCKETS: ''
+    ports: ['9400:9000']
+    healthcheck:
+      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:9000/minio/health/live']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: uploads-test
+      RUSTFS_SECRET_KEY: uploads-test-secret
+      RUSTFS_OBS_LOG_DIRECTORY: ''
+      RUSTFS_OBS_USE_STDOUT: 'true'
+    ports: ['9410:9000']
+    tmpfs:
+      - /data
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'curl',
+          '--fail',
+          '--silent',
+          '--output',
+          '/dev/null',
+          'http://127.0.0.1:9000/health',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+  clamd:
+    image: clamav/clamav-debian:1.5
+    ports: ['3410:3310']
+    healthcheck:
+      test: ['CMD', '/usr/local/bin/clamdcheck.sh']
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 120s
+  redis:
+    image: redis:7.4-alpine
+    command: ['redis-server', '--maxmemory-policy', 'noeviction']
+    ports: ['6405:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 20

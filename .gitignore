@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+.DS_Store
+*.log
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+.rounds/
+# Astro
+site/.astro/
+
+# Docs: the Changelog page, generated from packages/uploads/CHANGELOG.md
+site/src/content/docs/reference/changelog.md

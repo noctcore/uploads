@@ -1,0 +1,92 @@
+# Releasing
+
+Releases are made by the `release` workflow (`.github/workflows/release.yml`) with
+[changesets](https://github.com/changesets/changesets). Publishing goes through npm trusted
+publishing (GitHub OIDC), so there is no npm token anywhere, and every version carries provenance.
+
+## The flow
+
+1. **Pull requests carry a changeset.** A PR that changes the package runs `bun run changeset`; a
+   PR that releases nothing runs `bun run changeset --empty`. The `changeset status` check
+   enforces it.
+2. **Merging to `main` opens or updates the "Version Packages" PR.** The workflow runs
+   `changeset version` (through `bun run version-packages`), which bumps the version and writes the
+   CHANGELOG, then refreshes `bun.lock`.
+3. **Review the Version Packages PR.** Check the version and the changelog text. Edit a changeset on
+   `main` if the wording is wrong, and the PR updates itself.
+4. **Merging the Version Packages PR publishes.** With no changesets pending, the workflow builds
+   and tests, then runs `bun run release` (`changeset publish`). The new version goes to npm with
+   provenance, and the workflow pushes a `@noctcore/uploads@<version>` tag and creates a GitHub
+   release for it.
+
+The release job runs only on `main`. Never run `npm publish` by hand for a real version and never
+push release tags by hand. If a run fails halfway, re-run the failed workflow: `changeset publish`
+skips versions that already exist on npm.
+
+## Checks before a release
+
+`bun run check:package` (publint and arethetypeswrong) and `bun run release:dry-run` (build, then
+`npm publish --dry-run`) show what would be published. The package ships only `dist`, `README.md`,
+`LICENSE` and `package.json`.
+
+## Owner-only steps
+
+### Once, to set up the repository
+
+1. The public repository `noctcore/uploads` exists and `main` holds the scaffold commit.
+2. Copy the settings of `noctcore/auth`:
+   - the `main` ruleset: pull request required, the required checks
+     `build · lint · typecheck · package shape`, `test`, `test · windows`,
+     `integration · minio · rustfs · clamd · redis` and `changeset status`, no force push, no
+     deletion;
+   - Actions: "Allow GitHub Actions to create and approve pull requests" on (the Version Packages
+     PR), and workflow permissions read-only by default (each workflow asks for what it needs);
+   - private vulnerability reporting, Dependabot alerts and security updates, secret scanning and
+     push protection on; Discussions as on auth.
+3. Create the labels the workflows and templates use (the labeler never creates one):
+   `release`, `dependencies`, `ci`, `bug`, `enhancement`, `pkg: uploads`, `pkg: uploads-s3`,
+   `pkg: uploads-redis`, `pkg: uploads-nestjs`, `area: testing`, `area: docs`.
+
+### Once, for the first publish
+
+npm only lets you register a trusted publisher on a package that exists, so each name is created
+first, then the workflow publishes 0.1.0. There are four packages: `@noctcore/uploads`,
+`@noctcore/uploads-s3`, `@noctcore/uploads-redis` and `@noctcore/uploads-nestjs`. Repeat steps 1 to 3
+for each.
+
+1. Create the package with a placeholder, from a clean directory outside the repository, logged in
+   with 2FA (shown for `uploads`; change the name for the others):
+
+   ```sh
+   mkdir uploads-placeholder && cd uploads-placeholder
+   printf '{ "name": "@noctcore/uploads", "version": "0.0.1", "description": "Placeholder; the first release is 0.1.0.", "license": "MIT", "repository": { "type": "git", "url": "git+https://github.com/noctcore/uploads.git" } }\n' > package.json
+   printf '# @noctcore/uploads\n\nPlaceholder. See https://github.com/noctcore/uploads\n' > README.md
+   npm publish --access public
+   npm deprecate @noctcore/uploads@0.0.1 "Placeholder, use 0.1.0 or later."
+   ```
+
+2. Register the trusted publisher, either on npmjs.com (package, Settings, Trusted publisher,
+   GitHub Actions: organization or user `noctcore`, repository `uploads`, workflow `release.yml`, no
+   environment) or from the command line:
+
+   ```sh
+   npx npm@12 trust github @noctcore/uploads --repo noctcore/uploads --file release.yml --allow-publish
+   ```
+
+   Run the first CI publish soon after: a trust configuration that has never been used can expire
+   (about two days at the time of writing), and then it has to be registered again.
+3. On the package's npm settings, set publishing access to "Require two-factor authentication and
+   disallow tokens", so trusted publishing is the only way in.
+4. Run the R2 probe described in the docs (the presigned PUT that signs `content-length`,
+   `content-md5` and `if-none-match`) against a real R2 bucket, and record the result before 0.1.0.
+5. Merge the first pull request that carries a changeset into `main`. The release workflow opens the
+   Version Packages PR for `0.1.0`; review the changelog and merge it. The workflow publishes every
+   package with provenance, tags each and creates the GitHub releases.
+6. Check the result: `npm view @noctcore/uploads@0.1.0 dist.attestations` shows the provenance, and
+   the npm page shows the "Built and signed on GitHub Actions" badge.
+
+### Every release
+
+- Merge the Version Packages PR. Nothing else publishes.
+- Moving dist-tags needs an interactive npm login with 2FA (trusted publishing only covers
+  `npm publish`).

@@ -1,0 +1,26 @@
+{
+  "@noctcore/uploads": {
+    "dependencies": [],
+    "optionalDependencies": [],
+    "peerDependencies": []
+  },
+  "@noctcore/uploads-s3": {
+    "dependencies": ["@noctcore/uploads"],
+    "optionalDependencies": [],
+    "peerDependencies": [
+      "@aws-sdk/client-s3",
+      "@aws-sdk/s3-presigned-post",
+      "@aws-sdk/s3-request-presigner"
+    ]
+  },
+  "@noctcore/uploads-redis": {
+    "dependencies": ["@noctcore/uploads"],
+    "optionalDependencies": [],
+    "peerDependencies": ["ioredis"]
+  },
+  "@noctcore/uploads-nestjs": {
+    "dependencies": ["@noctcore/uploads"],
+    "optionalDependencies": [],
+    "peerDependencies": ["@nestjs/common", "@nestjs/core", "@noctcore/jobs"]
+  }
+}

@@ -1,0 +1,95 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request makes the older run worthless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: build · lint · typecheck · package shape
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      # A frozen install passes even when bun.lock records stale workspace
+      # versions (changeset version does not touch the lockfile), so compare a
+      # refreshed lockfile with the committed one.
+      - name: bun.lock matches the manifests
+        run: bun install --lockfile-only && git diff --exit-code -- bun.lock
+      - run: bun run format:check
+      - run: bun run build
+      - run: bun run typecheck
+      # Type-aware lint, never with --cache.
+      - run: bun run lint
+      # The public API, compared with the report in api/.
+      - run: bun run check:api
+      # A new runtime dependency ships into every consumer's app, so it needs an
+      # entry in scripts/runtime-dependencies.json (an explicit decision).
+      - run: bun run check:deps
+      # Every action pinned to a full SHA with its version comment, and a
+      # top-level permissions block in every workflow.
+      - run: bun run check:workflows
+      # Packs the package and checks the tarball with publint and
+      # @arethetypeswrong/cli.
+      - run: bun run check:package
+
+  # Unit and type tests. The Windows leg is there because the owner develops on
+  # both systems.
+  test:
+    name: test${{ matrix.os == 'windows-latest' && ' · windows' || '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun run test
+
+  # The integration suites against the real services in docker-compose.yml
+  # (MinIO, RustFS, clamd, Redis), added by the lanes that need them. Nothing
+  # starts here until a package has a `test:integration` script: the compose
+  # file is only validated. UPLOADS_REQUIRE_SERVICES makes a missing service a
+  # failure: a suite that silently skipped would be green while proving nothing.
+  integration:
+    name: integration · minio · rustfs · clamd · redis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      UPLOADS_REQUIRE_SERVICES: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: docker compose config --quiet
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun run test:integration

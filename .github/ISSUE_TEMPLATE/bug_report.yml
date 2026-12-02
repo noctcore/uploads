@@ -1,0 +1,45 @@
+name: Bug report
+description: Something in @noctcore/uploads crashed, let a file through that should have been refused, lost an upload or misbehaved.
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If the bug lets someone run code, read other people's uploads or store bytes the checks should have refused, **do not file it here**: report it privately as [SECURITY.md](https://github.com/noctcore/uploads/blob/main/SECURITY.md) describes.
+
+        Never paste secrets, bucket credentials, real email addresses or real hostnames.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The @noctcore/uploads version, or the commit SHA you built from.
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime
+      description: For example Node 22.12, NestJS 11.1, AWS SDK v3, MinIO or R2 (one replica or several).
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The smallest policy, store and calls that show it.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The error and its stack, or the log line. Read it before pasting.
+    validations:
+      required: true

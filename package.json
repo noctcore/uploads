@@ -1,0 +1,54 @@
+{
+  "name": "@noctcore/uploads-repo",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.2",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "site"
+  ],
+  "scripts": {
+    "build": "bun run --filter './packages/*' build",
+    "typecheck": "bun run --filter '*' typecheck && tsc -p scripts",
+    "test": "bun run --filter '*' test",
+    "test:integration": "bun run --filter '*' test:integration",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:package": "bun scripts/check-package-shape.ts",
+    "docs:build": "bun run --filter '@noctcore/uploads-docs' docs:build",
+    "check:api": "bun scripts/api-snapshot.ts --check",
+    "check:deps": "bun scripts/check-runtime-deps.ts",
+    "check:workflows": "bun scripts/check-workflows.ts",
+    "api:update": "bun scripts/api-snapshot.ts",
+    "gate": "bun run format:check && bun run build && bun run typecheck && bun run lint && bun run check:api && bun run check:deps && bun run check:workflows && bun run check:package && bun run test && bun run test:integration",
+    "changeset": "changeset",
+    "version-packages": "changeset version && bun install --lockfile-only && bun install --lockfile-only",
+    "release": "bun run build && changeset publish",
+    "release:dry-run": "bun scripts/release-dry-run.ts",
+    "services:up": "docker compose up -d --wait",
+    "services:down": "docker compose down"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@changesets/changelog-github": "^1.0.1",
+    "@changesets/cli": "^3.0.3",
+    "@eslint/js": "^10.0.0",
+    "@noctcore/eslint-plugin-async-safety": "^1.0.0",
+    "@noctcore/eslint-plugin-code-quality": "^1.0.0",
+    "@noctcore/eslint-plugin-contracts": "^1.1.0",
+    "@noctcore/eslint-plugin-monorepo": "^1.0.0",
+    "@noctcore/eslint-plugin-observability": "^1.0.0",
+    "@noctcore/eslint-plugin-security": "^1.0.0",
+    "@stylistic/eslint-plugin": "^5.10.0",
+    "@types/node": "22.20.5",
+    "eslint": "^10.14.0",
+    "prettier": "^3.10.1",
+    "publint": "0.3.25",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.1"
+  }
+}
