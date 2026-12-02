@@ -100,12 +100,39 @@ describe('coversStage', () => {
       coversStage(rule({ NoncurrentVersionExpiration: { NoncurrentDays: 1 } }), stage, versioned),
     ).toBe(true);
 
-    for (const noncurrent of [{ NoncurrentDays: 0 }, { NewerNoncurrentVersions: 2 }, {}]) {
+    expect(
+      coversStage(
+        rule({ NoncurrentVersionExpiration: { NoncurrentDays: 1, NewerNoncurrentVersions: 0 } }),
+        stage,
+        versioned,
+      ),
+    ).toBe(true);
+
+    for (const noncurrent of [
+      { NoncurrentDays: 0 },
+      { NewerNoncurrentVersions: 2 },
+      { NoncurrentDays: 1, NewerNoncurrentVersions: 5 },
+      {},
+    ]) {
       expect(
         coversStage(rule({ NoncurrentVersionExpiration: noncurrent }), stage, versioned),
         JSON.stringify(noncurrent),
       ).toBe(false);
     }
+  });
+
+  it('needs the current and noncurrent expirations in the same rule: split rules fail closed', () => {
+    const split = [
+      { Status: 'Enabled' as const, Filter: { Prefix: 'stage/' }, Expiration: { Days: 1 } },
+      {
+        Status: 'Enabled' as const,
+        Filter: { Prefix: 'stage/' },
+        NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+      },
+    ];
+
+    expect(coversStage(split, stage, plain)).toBe(true);
+    expect(coversStage(split, stage, versioned)).toBe(false);
   });
 });
 

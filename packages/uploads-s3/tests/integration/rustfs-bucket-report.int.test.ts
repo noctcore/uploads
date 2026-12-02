@@ -128,6 +128,27 @@ describeWith(RUSTFS_ENDPOINT, 'bucket report on RustFS', (endpoint) => {
     await setVersioning(bucket, 'Enabled');
     expect((await store.inspect(stage)).stageExpiration).toBe('absent');
 
+    await setRules(bucket, [
+      {
+        ...current,
+        NoncurrentVersionExpiration: { NoncurrentDays: 1, NewerNoncurrentVersions: 5 },
+      },
+    ]);
+
+    expect((await store.inspect(stage)).stageExpiration).toBe('absent');
+
+    await setRules(bucket, [
+      current,
+      {
+        ID: 'noncurrent',
+        Status: 'Enabled',
+        Filter: { Prefix: stage },
+        NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+      },
+    ]);
+
+    expect((await store.inspect(stage)).stageExpiration).toBe('absent');
+
     await setRules(bucket, [{ ...current, NoncurrentVersionExpiration: { NoncurrentDays: 1 } }]);
     expect((await store.inspect(stage)).stageExpiration).toBe('present');
 
