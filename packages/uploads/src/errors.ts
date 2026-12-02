@@ -19,3 +19,65 @@ export class UploadsConfigError extends Error {
 export class UploadsUsageError extends Error {
   override readonly name = 'UploadsUsageError';
 }
+
+/** Which port was down: the object store, the grant store, the session epoch fence or the scanner. */
+export type UploadsOutageSource = 'object_store' | 'grant_store' | 'fence' | 'scanner';
+
+/**
+ * A port the package depends on could not answer: the store or Redis was
+ * unreachable, the fence read failed, the scanner could not judge the file.
+ * It is never a verdict on the upload, so it is thrown instead of returned:
+ * a caller that forgets the catch fails the request, it never accepts.
+ *
+ * `retryable` is true when the same call with the same input can succeed
+ * once the port is back: no grant was spent, or the spent grant was put back
+ * with its remaining TTL because nothing was sealed. It is false when a
+ * spent grant could not be put back; the client then starts over with a new
+ * intent. The raw error of the port is kept as `cause` for your logs; send
+ * neither it nor the message to the client.
+ */
+export class UploadsUnavailableError extends Error {
+  override readonly name = 'UploadsUnavailableError';
+  readonly source: UploadsOutageSource;
+  readonly retryable: boolean;
+
+  constructor(
+    source: UploadsOutageSource,
+    message: string,
+    options: { readonly cause?: unknown; readonly retryable?: boolean } = {},
+  ) {
+    super(message, options.cause === undefined ? undefined : { cause: options.cause });
+    this.source = source;
+    this.retryable = options.retryable ?? true;
+  }
+
+  /** The same outage with another `retryable` answer (a grant that could not be put back). */
+  withRetryable(retryable: boolean): UploadsUnavailableError {
+    if (retryable === this.retryable) return this;
+
+    return new UploadsUnavailableError(this.source, this.message, {
+      cause: this.cause,
+      retryable,
+    });
+  }
+}
+
+/** True for the errors the package throws on purpose; anything else from a port is an outage. */
+export function isUploadsError(error: unknown): boolean {
+  return (
+    error instanceof UploadsConfigError ||
+    error instanceof UploadsUsageError ||
+    error instanceof UploadsUnavailableError
+  );
+}
+
+/** `error` as the package throws it: its own errors unchanged, anything else as an outage of `source`. */
+export function asOutage(source: UploadsOutageSource, error: unknown): unknown {
+  if (isUploadsError(error)) return error;
+
+  const detail = error instanceof Error ? error.message : String(error);
+
+  return new UploadsUnavailableError(source, `${source.replace('_', ' ')} unavailable: ${detail}`, {
+    cause: error,
+  });
+}

@@ -47,7 +47,12 @@ export { contentDisposition, displayName } from './display-name';
 export { sniff, SNIFF_BYTES, SNIFFABLE_TYPES, type SniffableType } from './sniff';
 export { ExactLengthGuard, LengthMismatchError } from './stream-guard';
 export { hours, kib, mib, minutes, seconds } from './units';
-export { UploadsConfigError, UploadsUsageError } from './errors';
+export {
+  UploadsConfigError,
+  UploadsUnavailableError,
+  UploadsUsageError,
+  type UploadsOutageSource,
+} from './errors';
 
 export { silentAudit, type AuditHook, type UploadsEvent } from './ports/audit';
 export type { ClaimIndex } from './ports/claim-index';

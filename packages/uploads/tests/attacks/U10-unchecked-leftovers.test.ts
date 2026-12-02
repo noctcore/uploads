@@ -7,7 +7,9 @@
 // Stopped by: the staging prefix (nothing serves it), the production boot
 //   check for a lifecycle rule on stage/ (boot.ts), sweeps.ts `sweepStaged`
 //   (backs the rule up), `reconcile` (unclaimed sealed objects) and seal.ts
-//   (a throw after the copy deletes the sealed copy).
+//   (a throw after the copy deletes the sealed copy; an outage keeps only the
+//   staging object, for the retry with the put back grant, and the sweeps
+//   take it when no retry comes).
 // Learn: The attack table, U10 (/uploads/learn/attacks/#u10)
 import { describe, expect, it } from 'vitest';
 
@@ -122,7 +124,7 @@ describe('U10 sealed-copy-deleted-on-throw', () => {
 
   const outage = () => Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
 
-  it('deletes the sealed copy and the staged object when the store throws on the scan read', async () => {
+  it('deletes the sealed copy and keeps only the staged object when the store throws on the scan read', async () => {
     const r = await rig();
     const grant = await presignedUpload(r, PNG);
 
@@ -132,6 +134,12 @@ describe('U10 sealed-copy-deleted-on-throw', () => {
       /ECONNRESET/u,
     );
 
+    expect(sealedKeys(r)).toEqual([]);
+    expect(stagingKeys(r)).toHaveLength(1);
+
+    r.clock.advance(hours(1) + minutes(6));
+
+    expect((await r.uploads.sweepStaged()).deleted).toBe(1);
     expect(r.store.keys()).toEqual([]);
   });
 
@@ -154,7 +162,7 @@ describe('U10 sealed-copy-deleted-on-throw', () => {
       r.uploads.commit(r.avatar, { grant: await presignedUpload(r, PNG), principalId: 'user-1' }),
     ).rejects.toThrow(/scanner crashed/u);
 
-    expect(r.store.keys()).toEqual([]);
+    expect(sealedKeys(r)).toEqual([]);
   });
 
   it('records cleanup.failed when the delete after a throw fails too', async () => {
@@ -164,9 +172,13 @@ describe('U10 sealed-copy-deleted-on-throw', () => {
     r.store.open = () => Promise.reject(outage());
     r.store.delete = () => Promise.reject(outage());
 
-    await expect(r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).rejects.toThrow(
-      /ECONNRESET/u,
-    );
+    // A sealed copy may remain, so the grant is not put back.
+    const failed = r.uploads.commit(r.avatar, { grant, principalId: 'user-1' });
+
+    await expect(failed).rejects.toThrow(/ECONNRESET/u);
+    await expect(failed).rejects.toMatchObject({ retryable: false });
+
+    expect(r.audit.ofType('grant.restored')).toEqual([]);
 
     expect(r.audit.ofType('cleanup.failed').map((event) => event.key)).toEqual(
       expect.arrayContaining([expect.stringMatching(/^avatars\//u)]),

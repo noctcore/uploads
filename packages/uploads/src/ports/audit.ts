@@ -7,7 +7,8 @@
  * is created. Other events are awaited too, and a hook that throws there fails
  * the call after the package has finished cleaning up, so a broken audit
  * pipeline is loud instead of silently dropping rows. Events carry ids,
- * sizes, types and reasons, never a grant secret.
+ * sizes, types and reasons, never a grant secret. The union may gain event
+ * types in a minor release; keep a default branch when you switch over it.
  */
 export type UploadsEvent =
   | {
@@ -46,6 +47,28 @@ export type UploadsEvent =
       readonly reason: string;
       /** The internal cause (a scanner signature, which fence moved); never shown to the client. */
       readonly detail: string;
+    }
+  | {
+      /**
+       * A spent grant was put back with its remaining TTL because nothing was
+       * sealed: the client committed before its upload finished (`missing`),
+       * or a port was down (the outage source).
+       */
+      readonly type: 'grant.restored';
+      readonly policy: string;
+      readonly principalId: string;
+      readonly scope: string;
+      readonly reason: string;
+      readonly expiresAt: number;
+    }
+  | {
+      /** A spent grant that should have been put back could not be; the client starts over. */
+      readonly type: 'grant.restore_failed';
+      readonly policy: string;
+      readonly principalId: string;
+      readonly scope: string;
+      readonly reason: string;
+      readonly error: string;
     }
   | {
       /** A refused or spent object could not be deleted; the sweeps will find it. */

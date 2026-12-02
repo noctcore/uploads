@@ -1,7 +1,8 @@
 /**
  * GrantStore conformance: what the grant lifecycle relies on. A grant is
  * taken exactly once, even by many concurrent commits; a live id is never
- * overwritten; every grant expires.
+ * overwritten; every grant expires; a taken id is free again, so the core
+ * can put a grant back after a commit that sealed nothing.
  *
  * Guide: Build, "Writing a store adapter".
  */
@@ -79,6 +80,21 @@ export function grantStoreConformance(
 
         assert.equal(results.filter((value) => value === 'once').length, 1);
         assert.equal(results.filter((value) => value === null).length, 49);
+      },
+    },
+    {
+      name: 'a taken grant can be put back with create, and is taken once more',
+      async run() {
+        const id = uniqueId('grant');
+
+        await store.create(id, 'kept', 60_000);
+        assert.equal(await store.take(id), 'kept');
+        assert.equal(await store.create(id, 'kept', 30_000), true);
+
+        const results = await times(20, () => store.take(id));
+
+        assert.equal(results.filter((value) => value === 'kept').length, 1);
+        assert.equal(results.filter((value) => value === null).length, 19);
       },
     },
     {

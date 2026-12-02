@@ -10,6 +10,14 @@
  * The package makes no access decision. The app authorizes the caller and the
  * scope, then calls `intent`; the grant it gets back is the only credential
  * the upload needs, and it is spent exactly once.
+ *
+ * The error contract: a verdict on the upload is a returned refusal; a port
+ * that cannot answer throws `UploadsUnavailableError`; a caller that broke
+ * the API's contract gets `UploadsUsageError`. A grant spent by a commit
+ * that sealed nothing (`missing`, or an outage before anything sealed
+ * remained) is put back with its remaining TTL by the one caller that took
+ * it, so a client that committed too early, or met an outage, retries with
+ * the same grant and it still attaches at most once.
  */
 import type { Readable } from 'node:stream';
 
@@ -22,7 +30,7 @@ import {
   type OrphanOptions,
 } from './boot';
 import { contentDisposition } from './display-name';
-import { UploadsUsageError } from './errors';
+import { UploadsUnavailableError, UploadsUsageError } from './errors';
 import {
   grantId,
   isGrantShape,
@@ -38,6 +46,7 @@ import {
   type OwnedKey,
   type ParsedKey,
 } from './keys';
+import { guardFence, guardGrants, guardStore } from './outage';
 import { grantTtlFor, longestGrantTtl, type Policy, type UploadShape } from './policy';
 import { silentAudit, type AuditHook } from './ports/audit';
 import type { ClaimIndex } from './ports/claim-index';
@@ -53,7 +62,7 @@ import {
   type Refused,
   type SealDeps,
 } from './seal';
-import { ExactLengthGuard } from './stream-guard';
+import { ExactLengthGuard, LengthMismatchError } from './stream-guard';
 import * as sweeps from './sweeps';
 
 export interface UploadsConfig {
@@ -189,7 +198,20 @@ export interface Uploads {
   ): Promise<sweeps.ReconcileResult>;
 }
 
+/** A grant taken from the store: its id, the record exactly as stored, and the parsed record. */
+interface Spent {
+  readonly id: string;
+  readonly raw: string;
+  readonly record: GrantRecord;
+}
+
 const OCTET_STREAM = 'application/octet-stream';
+
+/** What a caller must check before passing an owned key, per use. */
+const OWNED_KEY_USES = {
+  downloads: 'check who may read it first',
+} as const;
+
 const MD5_BASE64 = /^[A-Za-z0-9+/]{22}==$/u;
 const MAX_PRINCIPAL = 256;
 
@@ -231,7 +253,10 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
     audit,
   });
 
-  const { store, grants, fence } = config;
+  // Every port call goes through a guard that types its failures.
+  const store = guardStore(config.store);
+  const grants = guardGrants(config.grants);
+  const fence = isFenceOff(config.fence) ? config.fence : guardFence(config.fence);
   const policies = Object.freeze([...config.policies]);
   const byName = new Map(policies.map((policy) => [policy.name, policy]));
   const scanner = isScannerOff(config.scanner) ? null : config.scanner;
@@ -295,16 +320,65 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
     return { ok: false, reason };
   };
 
+  /**
+   * Put a spent grant back, exactly as it was taken, for what is left of its
+   * TTL. Only the caller that took it calls this, and only when nothing
+   * sealed remains, so the grant still attaches at most once. False when it
+   * could not be put back (expired meanwhile, or the grant store failed).
+   */
+  const restore = async (spent: Spent, reason: string): Promise<boolean> => {
+    const { record } = spent;
+    const ttl = record.expiresAt - clock.now();
+
+    if (ttl <= 0) return false;
+
+    const event = {
+      policy: record.policy,
+      principalId: record.principalId,
+      scope: record.scope,
+      reason,
+    };
+
+    try {
+      if (!(await grants.create(spent.id, spent.raw, ttl)))
+        throw new Error('the grant id is live again');
+    } catch (error) {
+      await audit.record({
+        type: 'grant.restore_failed',
+        ...event,
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      return false;
+    }
+
+    await audit.record({ type: 'grant.restored', ...event, expiresAt: record.expiresAt });
+
+    return true;
+  };
+
+  /**
+   * What a throw after a grant was spent becomes. An outage that left nothing
+   * sealed (`retryable` from the seal) puts the grant back and stays
+   * retryable only when that worked; any other error is passed on as it is.
+   */
+  const afterSpend = async (spent: Spent, error: unknown): Promise<unknown> => {
+    if (!(error instanceof UploadsUnavailableError) || !error.retryable) return error;
+
+    return error.withRetryable(await restore(spent, error.source));
+  };
+
   /** Spend a grant and check that it is still good for this policy, shape and caller. */
   const spend = async (
     policy: Policy,
     secret: unknown,
     shape: UploadShape,
     principalId: string | null,
-  ): Promise<{ record: GrantRecord } | { detail: string; record: GrantRecord | null }> => {
+  ): Promise<Spent | { detail: string; record: GrantRecord | null }> => {
     if (!isGrantShape(secret)) return { detail: 'malformed grant', record: null };
 
-    const raw = await grants.take(grantId(secret));
+    const id = grantId(secret);
+    const raw = await grants.take(id);
 
     if (raw === null) return { detail: 'unknown, expired or spent grant', record: null };
 
@@ -317,10 +391,20 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
     if (record.expiresAt <= clock.now()) return { detail: 'grant expired', record };
     if (principalId !== null && record.principalId !== principalId)
       return { detail: 'grant presented by another principal', record };
-    if ((await readEpoch(record.principalId)) !== record.epoch)
-      return { detail: 'session epoch moved', record };
 
-    return { record };
+    const spent: Spent = { id, raw, record };
+    let epoch: number;
+
+    try {
+      epoch = await readEpoch(record.principalId);
+    } catch (error) {
+      // The fence could not be read: no verdict on the grant, so it goes back.
+      throw await afterSpend(spent, error);
+    }
+
+    if (epoch !== record.epoch) return { detail: 'session epoch moved', record };
+
+    return spent;
   };
 
   const deleteStaging = async (record: GrantRecord | null): Promise<void> => {
@@ -339,12 +423,24 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
 
   const finish = async (
     policy: Policy,
-    record: GrantRecord,
+    spent: Spent,
     knownSha256: string | null,
   ): Promise<CommitResult> => {
-    const sealed = await sealStaged(sealDeps, policy, record, knownSha256);
+    const { record } = spent;
+    let sealed: Awaited<ReturnType<typeof sealStaged>>;
 
-    if (!sealed.ok) return refuseUpload(sealed.reason, sealed.detail, policy, record);
+    try {
+      sealed = await sealStaged(sealDeps, policy, record, knownSha256);
+    } catch (error) {
+      throw await afterSpend(spent, error);
+    }
+
+    if (!sealed.ok) {
+      // Nothing was uploaded yet: the client may finish its PUT and commit again.
+      if (sealed.reason === 'missing') await restore(spent, 'missing');
+
+      return refuseUpload(sealed.reason, sealed.detail, policy, record);
+    }
 
     await audit.record({
       type: 'upload.committed',
@@ -365,10 +461,15 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
     };
   };
 
-  const resolveDownload = (policy: Policy, key: OwnedKey, options: DownloadOptions) => {
+  /** The key of an owned object under `policy`; a raw key or another policy's key is a usage error. */
+  const resolveOwned = (
+    policy: Policy,
+    key: OwnedKey,
+    use: keyof typeof OWNED_KEY_USES,
+  ): ParsedKey => {
     if (!isOwnedKey(key)) {
       throw new UploadsUsageError(
-        'downloads take parseKey(policy, key)?.ownedBy(scope), never a raw key: check who may read it first',
+        `${use} take parseKey(policy, key)?.ownedBy(scope), never a raw key: ${OWNED_KEY_USES[use]}`,
       );
     }
 
@@ -377,6 +478,11 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
     if (parsed === null)
       throw new UploadsUsageError(`"${key.key}" is not a key of policy "${policy.name}"`);
 
+    return parsed;
+  };
+
+  const resolveDownload = (policy: Policy, key: OwnedKey, options: DownloadOptions) => {
+    const parsed = resolveOwned(policy, key, 'downloads');
     const wanted = options.disposition ?? policy.disposition;
 
     if (wanted === 'inline' && policy.disposition !== 'inline') {
@@ -491,7 +597,7 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
         return refuseUpload('expired', spent.detail, policy, spent.record);
       }
 
-      return finish(policy, spent.record, null);
+      return finish(policy, spent, null);
     },
 
     async receive(policy, input) {
@@ -534,7 +640,7 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
 
       if ('detail' in spent) return refuseUpload('expired', spent.detail, policy, spent.record);
 
-      const record = spent.record;
+      const { record } = spent;
 
       if (length !== record.size)
         return refuseUpload(
@@ -545,8 +651,18 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
         );
 
       const guard = new ExactLengthGuard(record.size);
+      // Set when the client's body failed or had the wrong length: a refusal,
+      // never an outage, whatever the store answered after it.
+      let clientFault = false;
 
-      input.body.once('error', (error) => guard.destroy(error));
+      input.body.once('error', (error) => {
+        clientFault = true;
+        guard.destroy(error);
+      });
+
+      guard.once('error', (error) => {
+        if (error instanceof LengthMismatchError) clientFault = true;
+      });
 
       try {
         await store.putStream(record.stagingKey, input.body.pipe(guard), {
@@ -558,6 +674,11 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
         guard.destroy();
         await deleteStaging(record);
 
+        // The store was down while the body was fine: nothing is sealed, so
+        // the grant goes back and the client can send the body again.
+        if (!clientFault && error instanceof UploadsUnavailableError)
+          throw await afterSpend(spent, error);
+
         return refuseUpload(
           'length',
           error instanceof Error ? error.message : String(error),
@@ -566,7 +687,7 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
         );
       }
 
-      return finish(policy, record, guard.digest());
+      return finish(policy, spent, guard.digest());
     },
 
     parseKey: (policy, key) => parseKey(registered(policy), key),

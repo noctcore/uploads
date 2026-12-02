@@ -22,6 +22,10 @@ export interface GrantStore {
    * Store `record` under `id` for `ttlMs`, only if `id` is not already live.
    * Returns false (and changes nothing) when it is. After `ttlMs` the grant no
    * longer exists. Throws when the store cannot be reached.
+   *
+   * The core also calls it to put a taken grant back (same id, same record,
+   * the remaining TTL) after a commit that sealed nothing; only the caller
+   * whose `take` won does that, so a taken id must be free for `create`.
    */
   create(id: string, record: string, ttlMs: number): Promise<boolean>;
 

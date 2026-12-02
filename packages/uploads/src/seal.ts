@@ -11,22 +11,38 @@
  * the sealed ETag. That holds on a store that refuses unsigned writes; boot
  * refuses any other store in production.
  *
- * Every refusal deletes what it made and the staging object. A delete that
- * fails is reported as `cleanup.failed` and never turns a refusal into an
- * acceptance; the sweeps find the object later.
+ * Every refusal deletes what it made and the staging object, except
+ * `missing`, which has nothing to delete. A delete that fails is reported as
+ * `cleanup.failed` and never turns a refusal into an acceptance; the sweeps
+ * find the object later.
+ *
+ * An outage (a port that throws, a scanner that cannot judge the file) is
+ * not a refusal: it throws `UploadsUnavailableError`. The sealed copy is
+ * deleted and the staging object is KEPT, so the caller can put the grant
+ * back and the client can retry the same commit. The checks run on a new
+ * sealed copy each time, so a kept staging object changes nothing for U4.
+ * When the sealed copy cannot be deleted the outage is thrown with
+ * `retryable: false`: something sealed may remain, and the grant must not
+ * come back.
  */
 import { pipeline } from 'node:stream';
 
+import { asOutage, UploadsUnavailableError } from './errors';
 import type { GrantRecord } from './grant-token';
 import { sealedKey } from './keys';
 import { sniffedEntry, type Policy, type TypeEntry } from './policy';
 import type { AuditHook } from './ports/audit';
 import type { ObjectStore } from './ports/object-store';
-import type { Scanner, ScanVerdict } from './ports/scanner';
+import type { Scanner, ScanUnavailableReason, ScanVerdict } from './ports/scanner';
 import { looksActive, sniff, SNIFF_BYTES } from './sniff';
 import { ExactLengthGuard, LengthMismatchError } from './stream-guard';
 
-/** Why a commit was refused. The same set reaches the client; the detail goes only to the audit hook. */
+/**
+ * Why a commit was refused. The same set reaches the client; the detail goes
+ * only to the audit hook. The set may gain members in a minor release, so
+ * keep a default branch when you switch over it. An outage is not a refusal:
+ * it throws `UploadsUnavailableError`.
+ */
 export type CommitRefusal =
   /** The grant is unknown, expired, spent, another principal's, or its session epoch moved. */
   | 'expired'
@@ -40,9 +56,7 @@ export type CommitRefusal =
   | 'signature'
   /** The object changed while it was being checked. */
   | 'changed'
-  | 'infected'
-  /** The scanner could not judge the file (fail closed). */
-  | 'scan_unavailable';
+  | 'infected';
 
 export interface Accepted {
   readonly ok: true;
@@ -104,16 +118,29 @@ export function judgeBytes(policy: Policy, declaredType: string, leading: Uint8A
     : { entry };
 }
 
-async function deleteQuietly(deps: SealDeps, key: string): Promise<void> {
+/** Delete `key`; a failure is audited, never thrown. True when the key is gone. */
+async function deleteQuietly(deps: SealDeps, key: string): Promise<boolean> {
   try {
     await deps.store.delete(key);
+
+    return true;
   } catch (error) {
     await deps.audit.record({
       type: 'cleanup.failed',
       key,
       error: error instanceof Error ? error.message : String(error),
     });
+
+    return false;
   }
+}
+
+/** A scan that reached no verdict: the store's bytes failed to read, or the scanner itself. */
+function scanOutage(reason: ScanUnavailableReason): UploadsUnavailableError {
+  const source =
+    reason === 'source_error' || reason === 'source_stalled' ? 'object_store' : 'scanner';
+
+  return new UploadsUnavailableError(source, `the scan reached no verdict: ${reason}`);
 }
 
 interface ScanOutcome {
@@ -151,6 +178,8 @@ async function scanSealed(
 
   try {
     verdict = await scanner.scan(guarded, { maxBytes: policy.maxBytes });
+  } catch (error) {
+    throw asOutage('scanner', error);
   } finally {
     guard.destroy();
     body.destroy();
@@ -165,8 +194,9 @@ async function scanSealed(
 
   if (verdict.kind === 'infected')
     return { refusal: { reason: 'infected', detail: verdict.signature }, sha256: null };
-  if (verdict.kind === 'unavailable')
-    return { refusal: { reason: 'scan_unavailable', detail: verdict.reason }, sha256: null };
+  // Fail closed by throwing: no verdict is never an acceptance, and the
+  // caller can put the grant back because the sealed copy is deleted.
+  if (verdict.kind === 'unavailable') throw scanOutage(verdict.reason);
   if (guard.bytesSeen !== size)
     return {
       refusal: { reason: 'changed', detail: 'scanner did not read the whole copy' },
@@ -205,8 +235,9 @@ async function checkSealed(
 
 /**
  * Seal and check the staged object of a spent grant. The staging object is
- * deleted whatever the outcome; the sealed copy is deleted on any refusal.
- * Returns the accepted record or the refusal with its internal detail.
+ * deleted on an acceptance and on every refusal but `missing`; the sealed
+ * copy is deleted on any refusal or outage. Returns the accepted record or
+ * the refusal with its internal detail; an outage throws (see the header).
  */
 export async function sealStaged(
   deps: SealDeps,
@@ -243,11 +274,17 @@ export async function sealStaged(
     return await copyAndCheck(deps, policy, record, knownSha256, head.etag, judged.entry, key);
   } catch (error) {
     // A throw after the copy started (store outage, scanner crash) must not
-    // leave an unchecked sealed copy behind: delete both keys, then rethrow.
-    await deleteQuietly(deps, staging);
-    await deleteQuietly(deps, key);
+    // leave an unchecked sealed copy behind. An outage keeps the staging
+    // object for the retry; any other throw deletes it too.
+    const sealedGone = await deleteQuietly(deps, key);
 
-    throw error;
+    if (!(error instanceof UploadsUnavailableError)) {
+      await deleteQuietly(deps, staging);
+
+      throw error;
+    }
+
+    throw error.withRetryable(error.retryable && sealedGone);
   }
 }
 
@@ -260,21 +297,19 @@ async function copyAndCheck(
   entry: TypeEntry,
   key: string,
 ): Promise<(Accepted & { readonly detail?: undefined }) | (Refused & { readonly detail: string })> {
+  const staging = record.stagingKey;
+
   const refuse = async (reason: CommitRefusal, detail: string) => {
     await deleteQuietly(deps, key);
+    await deleteQuietly(deps, staging);
 
     return { ok: false as const, reason, detail };
   };
-
-  const staging = record.stagingKey;
 
   const copied = await deps.store.copy(staging, key, {
     ifMatch: etag,
     contentType: entry.type,
   });
-
-  // The staging object has served its purpose whatever the outcome.
-  await deleteQuietly(deps, staging);
 
   if (copied === 'changed') return refuse('changed', 'staged object moved before the copy');
   if (copied.etag !== etag)
@@ -284,6 +319,9 @@ async function copyAndCheck(
 
   if ('reason' in checked) return refuse(checked.reason, checked.detail);
   if (checked.refusal !== null) return refuse(checked.refusal.reason, checked.refusal.detail);
+
+  // Accepted: the staging object has served its purpose.
+  await deleteQuietly(deps, staging);
 
   return {
     ok: true,
