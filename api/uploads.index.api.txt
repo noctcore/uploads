@@ -271,15 +271,18 @@ LocalDiskStore [class]
     downloadUrl(): Promise<never>
     head(key: string): Promise<ObjectHead | null>
     inspect(): Promise<BucketReport>
-    list(prefix: string, limit: number): Promise<Listing>
+    list(prefix: string, limit: number, startAfter?: string): Promise<Listing>
     open(key: string, ifMatch: string): Promise<Readable | 'changed'>
     presign(): Promise<never>
     private base
+    private dirIds
+    private isInside
     private openObject
     private pathOf
+    private place
     private readonly root
     private realRoot
-    private walk
+    private scan
     private writeTemp
     putStream(key: string, body: Readable, options: PutOptions): Promise<{ etag: string; }>
     readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
@@ -309,11 +312,12 @@ MemoryObjectStore [class]
     head(key: string): Promise<ObjectHead | null>
     inspect(): Promise<BucketReport>
     keys(): string[]
-    list(prefix: string, limit: number): Promise<Listing>
+    list(prefix: string, limit: number, startAfter?: string): Promise<Listing>
     open(key: string, ifMatch: string): Promise<Readable | 'changed'>
     presign(request: PresignRequest): Promise<PresignedUpload>
     private readonly bucket
     private readonly clock
+    private readonly downloads
     private readonly objects
     private readonly pending
     putStream(key: string, body: Readable, options: PutOptions): Promise<{ etag: string; }>
@@ -321,6 +325,7 @@ MemoryObjectStore [class]
     readonly capabilities: StoreCapabilities
     readonly rangeReads: number[]
     send(upload: PresignedUpload, sent: PresignedSend): Promise<{ status: number; }>
+    serveDownload(url: string): Promise<{ status: number; headers: Record<string, string>; }>
     write(key: string, bytes: Uint8Array, contentType?: string): string
 memoryObjectStore [function]: (options?: MemoryObjectStoreOptions) => MemoryObjectStore
 MemoryObjectStoreOptions [interface]
@@ -342,7 +347,7 @@ ObjectStore [interface]
     downloadUrl(key: string, pins: DownloadPins): Promise<string>
     head(key: string): Promise<ObjectHead | null>
     inspect(stagePrefix: string): Promise<BucketReport>
-    list(prefix: string, limit: number): Promise<Listing>
+    list(prefix: string, limit: number, startAfter?: string): Promise<Listing>
     open(key: string, ifMatch: string): Promise<Readable | 'changed'>
     presign(request: PresignRequest): Promise<PresignedUpload>
     putStream(key: string, body: Readable, options: PutOptions): Promise<{ readonly etag: string; }>
@@ -353,8 +358,15 @@ OrphanOptions [interface]
     readonly deleteCapPerScope?: number
     readonly restoreMarker?: () => Promise<number | null>
     readonly scanCap?: number
+OwnedKey [interface]
+    ownedBy(scope: string): OwnedKey | null
+    readonly ext: string
+    readonly key: string
+    readonly owner: string
+    readonly scope: string
+    readonly type: string
 ParsedKey [interface]
-    ownedBy(scope: string): ParsedKey | null
+    ownedBy(scope: string): OwnedKey | null
     readonly ext: string
     readonly key: string
     readonly scope: string
@@ -413,6 +425,7 @@ ReconcileResult [interface]
     readonly claimed: number
     readonly deleted: number
     readonly failed: number
+    readonly foreign: number
     readonly listed: number
     readonly orphans: number
     readonly preRestore: number
@@ -444,6 +457,7 @@ StagedSweepResult [interface]
     readonly failed: number
     readonly kept: number
     readonly listed: number
+    readonly resumeAfter: string | null
     readonly truncated: boolean
 StoreCapabilities [interface]
     readonly conditionalCopy: boolean
@@ -465,15 +479,15 @@ Unsniffable [interface]
     readonly reason: string
 Uploads [interface]
     commit(policy: Policy, input: CommitInput): Promise<CommitResult>
-    downloadUrl(policy: Policy, key: string, options?: DownloadOptions): Promise<string>
+    downloadUrl(policy: Policy, key: OwnedKey, options?: DownloadOptions): Promise<string>
     intent(policy: Policy, input: IntentInput): Promise<IntentResult>
-    openDownload(policy: Policy, key: string, options?: Omit<DownloadOptions, 'ttl'>): Promise<ProxiedDownload | null>
+    openDownload(policy: Policy, key: OwnedKey, options?: Omit<DownloadOptions, 'ttl'>): Promise<ProxiedDownload | null>
     parseKey(policy: Policy, key: unknown): ParsedKey | null
     purgeScope(policy: Policy, scope: string): Promise<number>
     readonly policies: readonly Policy[]
     receive(policy: Policy, input: ReceiveInput): Promise<ReceiveResult>
     reconcile(policy: Policy, options: { readonly claimIndex: ClaimIndex; readonly armed: boolean; }): Promise<ReconcileResult>
-    sweepStaged(options?: { readonly limit?: number; }): Promise<StagedSweepResult>
+    sweepStaged(options?: { readonly limit?: number; readonly startAfter?: string | null; }): Promise<StagedSweepResult>
 UploadsConfig [interface]
     readonly audit?: AuditHook
     readonly bucketAccess?: 'checked' | 'private-asserted'

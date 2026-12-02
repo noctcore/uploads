@@ -35,6 +35,7 @@ ObjectStoreConformanceContext [interface]
     readonly prefix?: string
     readonly send?: (upload: PresignedUpload, input: PresignedSendInput) => Promise<{ readonly status: number; }>
     readonly sendUnsigned?: (key: string, body: Uint8Array) => Promise<{ readonly status: number; }>
+    readonly skip?: readonly SkippableConformance[]
 PresignedSendInput [interface]
     readonly body: Uint8Array
     readonly fields?: Readonly<Record<string, string>>
@@ -51,6 +52,7 @@ ScriptedScanner [interface]
     readonly streamMaxBytes: number
     scan(source: Readable, options: ScanOptions): Promise<ScanVerdict>
     setVerdict(verdict: ScanVerdict | ((bytes: Uint8Array) => ScanVerdict)): void
+SkippableConformance [type] = 'presign-binds' | 'unsigned-put-refused' | 'download-pins'
 sleep [const]: (ms: number) => Promise<void>
 TestApi [interface]
     describe(name: string, body: () => void): void
@@ -98,7 +100,7 @@ ObjectStore [interface]
     downloadUrl(key: string, pins: DownloadPins): Promise<string>
     head(key: string): Promise<ObjectHead | null>
     inspect(stagePrefix: string): Promise<BucketReport>
-    list(prefix: string, limit: number): Promise<Listing>
+    list(prefix: string, limit: number, startAfter?: string): Promise<Listing>
     open(key: string, ifMatch: string): Promise<Readable | 'changed'>
     presign(request: PresignRequest): Promise<PresignedUpload>
     putStream(key: string, body: Readable, options: PutOptions): Promise<{ readonly etag: string; }>
