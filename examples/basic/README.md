@@ -14,9 +14,11 @@ A small NestJS app on `@noctcore/auth` and `@noctcore/uploads` with both upload 
   process and the sweeps are plain functions (`uploads.sweepStaged()`, `uploads.reconcile()`).
 
 Users and sessions are in memory (`memoryStores` from `@noctcore/auth/testing`) so the example needs
-no database; a real app swaps in `@noctcore/auth-prisma` and `@noctcore/auth-redis`. The app runs
-with `environment: 'development'`: production refuses s3rver, the memory grant store and a bucket
-without a lifecycle rule on `stage/`.
+no database; a real app swaps in `@noctcore/auth-prisma` and `@noctcore/auth-redis`. The uploads
+`environment` comes from `NODE_ENV` (`production`, `development` or `test`; `development` only when
+it is unset), so a copied module gets the production refusals: production refuses s3rver, the memory
+grant store and a bucket without a lifecycle rule on `stage/`. Run the example without
+`NODE_ENV=production`.
 
 ## Where to look
 
@@ -51,11 +53,13 @@ trying the flow, not for proving it. Leave `REDIS_URL` out to run without Redis.
 ## Run it against RustFS
 
 RustFS enforces signatures, the signed PUT headers and the copy ETag pin. The app creates the
-`uploads-dev` bucket on first start:
+`uploads-dev` bucket on first start. The keys are the throwaway pair from `.env.example`; the app
+refuses to start on RustFS without them:
 
 ```sh
 docker compose up -d --wait rustfs clamd redis
 STORE=rustfs \
+S3_ACCESS_KEY=uploads-test S3_SECRET_KEY=uploads-test-secret \
 AUTH_SECRET=example-auth-secret-at-least-32-bytes! \
 CSRF_SECRET=example-csrf-secret-at-least-32-bytes! \
 REDIS_URL=redis://localhost:6405 \
@@ -63,7 +67,7 @@ bun run --filter @noctcore/uploads-example-basic start
 ```
 
 Other settings: `PORT` (3000), `APP_ORIGIN` (`http://localhost:<port>`), `S3_BUCKET`, `RUSTFS_ENDPOINT`,
-`S3RVER_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `CLAMD_HOST`, `CLAMD_PORT` and
+`S3RVER_ENDPOINT`, `CLAMD_HOST`, `CLAMD_PORT` and
 `CLAMD_STREAM_MAX_BYTES` (2 MiB, matching `docker/clamd/clamd.conf`). Stop the services with
 `docker compose down -v`.
 

@@ -58,8 +58,9 @@ export class AppModule {
         UploadsModule.forRootAsync({
           inject: [STORE, GRANTS, SCANNER],
           useFactory: (store: ObjectStore, grants: GrantStore, scanner: Scanner) => ({
-            // Development: s3rver and the memory grant store are refused in production.
-            environment: 'development',
+            // From NODE_ENV: production refuses s3rver, the memory grant store
+            // and a bucket without a lifecycle rule on stage/.
+            environment: config.environment,
             store,
             grants,
             fence: fenceFromAuth(auth),
