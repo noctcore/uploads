@@ -4,13 +4,16 @@
 // `../../avatars/admin.png` or overwrite someone else's object.
 //
 // Stopped by: keys.ts (keys are built only from the policy prefix, the
-//   validated scope, a random UUID and the checked type's extension; no API
-//   takes a filename) and display-name.ts (the original name is reduced to a
-//   display string used only in Content-Disposition).
+//   validated scope (never a Windows device name), a random UUID and the
+//   checked type's extension; no API takes a filename) and display-name.ts
+//   (the original name is reduced to a display string used only in
+//   Content-Disposition).
 // Learn: The attack table, U5 (/uploads/learn/attacks/#u5)
+import { randomUUID } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
-import { contentDisposition, displayName, UploadsUsageError } from '../../src';
+import { contentDisposition, definePolicy, displayName, UploadsUsageError } from '../../src';
 import { avatarIntent, PNG, presignedUpload, rig } from '../support';
 
 describe('U5 filename-with-dotdot-never-reaches-key', () => {
@@ -36,6 +39,38 @@ describe('U5 filename-with-dotdot-never-reaches-key', () => {
     for (const scope of ['../admin', 'a/b', 'a\\b', '..', '', 'x'.repeat(65), 'a\u0000b']) {
       await expect(r.uploads.intent(r.avatar, avatarIntent(PNG, { scope }))).rejects.toThrow(
         UploadsUsageError,
+      );
+    }
+  });
+
+  it('refuses a Windows device name as a scope or a prefix, on every OS', async () => {
+    const r = await rig();
+    const devices = ['CON', 'con', 'Prn', 'aux', 'NUL', 'nul', 'COM1', 'com9', 'LPT1', 'lpt9'];
+
+    for (const scope of devices) {
+      await expect(r.uploads.intent(r.avatar, avatarIntent(PNG, { scope }))).rejects.toThrow(
+        /device name/u,
+      );
+
+      expect(r.uploads.parseKey(r.avatar, `avatars/${scope}/${randomUUID()}.png`)).toBeNull();
+    }
+
+    for (const prefix of ['con', 'nul', 'com1', 'lpt9']) {
+      expect(() =>
+        definePolicy('p', {
+          prefix,
+          types: { 'image/png': 'sniffed' },
+          maxBytes: 10,
+          shapes: ['proxied'],
+          scan: 'required',
+        }),
+      ).toThrow(/device name/u);
+    }
+
+    // Names that only start like a device are ordinary scopes.
+    for (const scope of ['console', 'com10', 'nullable', 'auxiliary']) {
+      await expect(r.uploads.intent(r.avatar, avatarIntent(PNG, { scope }))).resolves.toMatchObject(
+        { ok: true },
       );
     }
   });

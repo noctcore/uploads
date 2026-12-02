@@ -7,6 +7,7 @@
  * `inline` disposition on a type nobody sniffed, a key derived from the
  * filename, and grant or link lifetimes long enough to leak.
  */
+import { isDeviceName } from './device-names';
 import { UploadsConfigError } from './errors';
 import { SNIFFABLE_TYPES, type SniffableType } from './sniff';
 import { hours, minutes, seconds } from './units';
@@ -192,6 +193,8 @@ export function definePolicy(name: string, options: PolicyOptions): Policy {
   if (input === undefined || input === null) fail(name, 'options are required');
   if (!nonEmpty(input.prefix) || !PREFIX.test(input.prefix))
     fail(name, 'prefix is required and must match ^[a-z0-9][a-z0-9_-]{0,62}$');
+  if (isDeviceName(input.prefix))
+    fail(name, `the prefix "${input.prefix}" is a Windows device name`);
   if (input.prefix === STAGE_PREFIX)
     fail(name, `the prefix "${STAGE_PREFIX}" is the staging quarantine`);
 

@@ -10,6 +10,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { isDeviceName } from './device-names';
 import { UploadsUsageError } from './errors';
 import { STAGE_PREFIX, type Policy } from './policy';
 
@@ -22,14 +23,17 @@ const STAGING = new RegExp(
 );
 
 export function isValidScope(scope: unknown): scope is string {
-  return typeof scope === 'string' && SCOPE.test(scope);
+  return typeof scope === 'string' && SCOPE.test(scope) && !isDeviceName(scope);
 }
 
-/** Throws for a scope that is not 1 to 64 of `[A-Za-z0-9_-]`: the app passed something it should not. */
+/**
+ * Throws for a scope that is not 1 to 64 of `[A-Za-z0-9_-]`, or is a Windows
+ * device name (`CON`, `nul`, `com1`): the app passed something it should not.
+ */
 export function assertScope(scope: unknown): asserts scope is string {
   if (!isValidScope(scope)) {
     throw new UploadsUsageError(
-      'scope must be 1 to 64 characters of [A-Za-z0-9_-] (a user or tenant id)',
+      'scope must be 1 to 64 characters of [A-Za-z0-9_-] (a user or tenant id) and not a Windows device name',
     );
   }
 }
@@ -86,7 +90,7 @@ export function parseKey(policy: Policy, input: unknown): ParsedKey | null {
   const scope = match?.[1];
   const ext = match?.[2];
 
-  if (scope === undefined || ext === undefined) return null;
+  if (scope === undefined || ext === undefined || !isValidScope(scope)) return null;
 
   const entry = [...policy.types.values()].find((candidate) => candidate.ext === ext);
 

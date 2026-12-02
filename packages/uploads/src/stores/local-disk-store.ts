@@ -54,6 +54,7 @@ import {
 import { isAbsolute, join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
 
+import { isDeviceName } from '../device-names';
 import { UploadsUsageError } from '../errors';
 import type {
   BucketReport,
@@ -69,8 +70,6 @@ import type {
 const HEADER_BYTES = 4096;
 const MAGIC = 'NCU2';
 const FILE_NAME = /^[0-9a-f]{64}$/u;
-// Names Windows maps to devices, with or without an extension, in any case.
-const DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu;
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/u;
 const MAX_KEY = 1024;
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
@@ -100,7 +99,7 @@ export function keySegments(key: unknown, allowTrailingSlash = false): string[] 
       !SEGMENT.test(segment) ||
       segment.includes('..') ||
       segment.endsWith('.') ||
-      DEVICE_NAME.test(segment)
+      isDeviceName(segment)
     ) {
       throw new UploadsUsageError('invalid object key');
     }
