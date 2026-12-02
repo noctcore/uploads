@@ -32,6 +32,7 @@ objectStoreConformance [function]: typeof objectStoreConformance
 ObjectStoreConformanceContext [interface]
     readonly advanceTime?: (ms: number) => Promise<void>
     readonly fetchDownload?: (url: string) => Promise<{ readonly status: number; readonly headers: Readonly<Record<string, string>>; }>
+    readonly listAllVersions?: (prefix: string) => Promise<readonly string[]>
     readonly prefix?: string
     readonly send?: (upload: PresignedUpload, input: PresignedSendInput) => Promise<{ readonly status: number; }>
     readonly sendUnsigned?: (key: string, body: Uint8Array) => Promise<{ readonly status: number; }>
