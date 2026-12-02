@@ -71,6 +71,7 @@ export default defineConfig({
           label: 'Reference',
           items: [
             { label: 'Configuration', link: '/reference/configuration/' },
+            { label: 'Errors and refusals', link: '/reference/errors/' },
             { label: 'Boot refusals', link: '/reference/boot-refusals/' },
             { label: 'API reports', link: '/reference/api/' },
             { label: 'Changelog', link: '/reference/changelog/' },

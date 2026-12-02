@@ -97,6 +97,11 @@ if (!result.ok) return refuse(result.reason); // 'size', 'type', 'signature', 'i
 await db.user.update({ where: { id: user.id }, data: { avatarKey: result.key } });
 ```
 
+A refusal is a verdict on the upload. A store, Redis, fence or scanner that is down throws
+`UploadsUnavailableError` instead: answer 503, and when its `retryable` is true the client can
+commit again with the same grant. `missing` (committed before the upload finished) also keeps the
+grant. See [Errors and refusals](../../reference/errors/).
+
 ## 4. Proxied: intent, then the raw body
 
 ```ts
@@ -128,6 +133,17 @@ if (key) return { url: await uploads.downloadUrl(avatar, key) }; // short-lived,
 const file = await uploads.openDownload(document, owned, { filename: row.name });
 // file.headers: the pinned type, attachment, nosniff, a sandbox CSP
 ```
+
+The same owned key is the only thing `stat` and `delete` take, so replacing or removing one file
+never needs a raw store call:
+
+```ts
+const info = await uploads.stat(avatar, key); // { key, size, type, lastModified } or null
+const existed = await uploads.delete(avatar, key); // false when it was already gone
+```
+
+Move your row first, then delete the old object: a failed delete leaves an orphan for the
+reconciler, never a row that points at nothing.
 
 ## 6. Sweep
 

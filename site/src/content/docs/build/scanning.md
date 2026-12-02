@@ -33,8 +33,10 @@ It speaks clamd's INSTREAM protocol over `node:net`, with no dependency.
   ends, a reply over 4 KiB, a reply it does not understand, clamd's own size limit, a source
   stream that errors or stalls. A clean reply is believed only with its terminator, and only when
   the scanner read every byte of the copy.
-- The answer the client sees for any of those is `scan_unavailable` (503 from the Nest route); the
-  reason is in the `upload.refused` audit event.
+- Any of those throws `UploadsUnavailableError` with `source: 'scanner'` (503 `unavailable` from
+  the Nest route), with the reason in the message. Nothing is accepted and the sealed copy is
+  deleted; the staging object and the grant are kept, so the client can commit again once clamd is
+  back. See [Errors and refusals](../../reference/errors/).
 
 ## Running clamd
 

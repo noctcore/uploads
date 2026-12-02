@@ -92,9 +92,10 @@ Test: [U05-filename-traversal](https://github.com/noctcore/uploads/blob/main/pac
 ## U6
 
 **IDOR through a key.** `parseKey(policy, key).ownedBy(scope)` is the only way to accept a key
-back from a client: an exact match of the policy's key shape, then the owner check. Downloads
-take only a key `ownedBy` made, never a raw string, so a key from a request cannot be served
-without an owner check. A grant is bound to its principal and scope.
+back from a client: an exact match of the policy's key shape, then the owner check. Downloads,
+`stat` and `delete` take only a key `ownedBy` made, never a raw string, so a key from a request
+cannot be served, inspected or deleted without an owner check. A grant is bound to its principal
+and scope.
 
 Test: [U06-idor-foreign-key](https://github.com/noctcore/uploads/blob/main/packages/uploads/tests/attacks/U06-idor-foreign-key.test.ts). Stopped in: [`keys.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/keys.ts), [`uploads.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/uploads.ts).
 
@@ -102,7 +103,9 @@ Test: [U06-idor-foreign-key](https://github.com/noctcore/uploads/blob/main/packa
 
 **Replaying a grant.** A grant is 32 random bytes stored as its SHA-256, spent with one atomic
 take, and short-lived: 120 seconds for the proxied shape, the policy's TTL (at most 15 minutes)
-for the presigned one.
+for the presigned one. A grant put back after a commit that sealed nothing (`missing`, or an
+outage) is put back only by the caller whose take won, with its original expiry, and never after
+an acceptance; the retry runs every check again, so it still attaches at most once.
 
 Test: [U07-grant-replay](https://github.com/noctcore/uploads/blob/main/packages/uploads/tests/attacks/U07-grant-replay.test.ts). Stopped in: [`uploads.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/uploads.ts), [`grant-token.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/grant-token.ts), [`ports/grant-store.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/ports/grant-store.ts).
 
@@ -116,9 +119,10 @@ Test: [U08-revoked-session-grant](https://github.com/noctcore/uploads/blob/main/
 ## U9
 
 **Malware stored and served.** The sealed copy is scanned in full, and a clean verdict from a
-scanner that did not read every byte is not believed. Infected and unavailable both refuse: a
-scanner that is down, slow, over its stream limit, cut off before its reply ends or answering
-something unexpected never lets a file through.
+scanner that did not read every byte is not believed. Infected refuses; unavailable throws
+`UploadsUnavailableError`: a scanner that is down, slow, over its stream limit, cut off before its
+reply ends or answering something unexpected never lets a file through, and the sealed copy is
+deleted either way.
 
 Test: [U09-malware](https://github.com/noctcore/uploads/blob/main/packages/uploads/tests/attacks/U09-malware.test.ts). Stopped in: [`seal.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/seal.ts), [`ports/scanner.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/ports/scanner.ts), [`clamd/client.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/clamd/client.ts).
 
@@ -127,7 +131,8 @@ Test: [U09-malware](https://github.com/noctcore/uploads/blob/main/packages/uploa
 **Unchecked bytes left in the bucket.** The `stage/` prefix is the quarantine: nothing serves it.
 Production refuses to start without an expiration rule on it (or `lifecycle: 'external'` written
 out), and `sweepStaged()` backs the rule up, paging so young objects never hide old ones. A seal
-that throws part way deletes its sealed copy. `reconcile()` finds sealed objects no row claims.
+that throws part way deletes its sealed copy; an outage keeps the staged object for the retry,
+and the rule and the sweep take it when no retry comes. `reconcile()` finds sealed objects no row claims.
 
 Test: [U10-unchecked-leftovers](https://github.com/noctcore/uploads/blob/main/packages/uploads/tests/attacks/U10-unchecked-leftovers.test.ts). Stopped in: [`boot.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/boot.ts), [`sweeps.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/sweeps.ts), [`seal.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/seal.ts).
 
