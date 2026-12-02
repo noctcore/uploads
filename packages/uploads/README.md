@@ -45,7 +45,7 @@ const result = await uploads.commit(avatar, { grant: intent.grant, principalId: 
 - **Sniff and scan**: a 64-byte signature table (no decoding, no dependency) and a fail-closed
   scanner port with a clamd INSTREAM client at `@noctcore/uploads/clamd`.
 - **Keys**: built only by the package; `uploads.parseKey(policy, key)?.ownedBy(scope)` is the only
-  way to accept one back.
+  way to accept one back, and the only key `downloadUrl` and `openDownload` take.
 - **Sweeps**: `sweepStaged()` and `reconcile()` as plain functions for any scheduler, with an age
   floor, report-only until armed.
 - **Refuses to start** on a configuration that cannot keep these promises: see
