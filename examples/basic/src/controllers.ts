@@ -1,8 +1,9 @@
 // The routes. Every one needs a session unless it says @Public(), and every
 // unsafe one passes the CSRF check (csrfGate, mounted in app.ts).
 import type { ServerResponse } from 'node:http';
+import { pipeline } from 'node:stream/promises';
 
-import { Body, Controller, Get, Inject, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Logger, Param, Post, Req, Res } from '@nestjs/common';
 import type { RequestMeta } from '@noctcore/auth';
 import { AUTH, AuthMeta, CurrentUser, Public, SessionCookies } from '@noctcore/auth-nestjs';
 import { displayName, type Uploads } from '@noctcore/uploads';
@@ -148,6 +149,8 @@ export class AvatarController {
 /** Proxied: the browser posts the raw file to the upload route with the grant in the path. */
 @Controller('documents')
 export class DocumentController {
+  private readonly logger = new Logger(DocumentController.name);
+
   constructor(
     @InjectUploads() private readonly uploads: Uploads,
     @Inject(Rows) private readonly rows: Rows,
@@ -208,6 +211,16 @@ export class DocumentController {
     }
 
     res.writeHead(200, found.headers);
-    found.body.pipe(res);
+
+    // pipeline, not pipe: a store error or a client that goes away destroys
+    // both streams, so neither the socket nor the store connection is left open.
+    try {
+      await pipeline(found.body, res);
+    } catch (error) {
+      this.logger.warn('A document download stopped early', {
+        id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 }

@@ -2,6 +2,7 @@
 // scripted scanner and no Redis, then walks both upload shapes the way a
 // browser would. No Docker; runs in every CI leg.
 import type { IncomingHttpHeaders } from 'node:http';
+import { Readable } from 'node:stream';
 
 import type { INestApplication } from '@nestjs/common';
 import { describeRoutes } from '@noctcore/auth-nestjs';
@@ -170,6 +171,57 @@ describe('AppModule', () => {
     const [row] = (await owner.send('GET', '/documents')).body['documents'] as { id: string }[];
 
     expect((await other.send('GET', `/documents/${row?.id ?? ''}/download`)).status).toBe(404);
+  });
+
+  it('document: a store that fails mid download ends the response instead of hanging', async () => {
+    const browser = await signedIn(app);
+    const path = await documentIntent(browser, PDF);
+
+    await browser.raw('POST', path, {
+      headers: {
+        origin: 'http://app.test',
+        'sec-fetch-site': 'same-origin',
+        'x-csrf-token': browser.cookies.get('csrf') ?? '',
+        'content-type': 'application/octet-stream',
+      },
+      bytes: PDF,
+    });
+
+    const [row] = (await browser.send('GET', '/documents')).body['documents'] as { id: string }[];
+    const open = store.open.bind(store);
+    let source: Readable | null = null;
+
+    store.open = () => {
+      const failing = new Readable({ read() {} });
+
+      failing.push(PDF.subarray(0, 4));
+      setImmediate(() => failing.destroy(new Error('store connection reset')));
+      source = failing;
+
+      return Promise.resolve(failing);
+    };
+
+    let timer: NodeJS.Timeout | undefined;
+
+    try {
+      const settled = await Promise.race([
+        browser.send('GET', `/documents/${row?.id ?? ''}/download`).then(
+          () => 'settled',
+          () => 'settled',
+        ),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve('hung'), 2000);
+        }),
+      ]);
+
+      expect(settled).toBe('settled');
+      expect((source as Readable | null)?.destroyed).toBe(true);
+    } finally {
+      clearTimeout(timer);
+      store.open = open;
+    }
+
+    expect((await browser.send('GET', '/health')).status).toBe(200);
   });
 
   it('sweeps work as plain functions without Redis', async () => {
