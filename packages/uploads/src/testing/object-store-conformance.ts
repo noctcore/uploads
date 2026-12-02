@@ -463,6 +463,22 @@ export function objectStoreConformance(
       },
     },
     {
+      name: 'deletePrefix leaves nothing readable, an overwritten key included',
+      async run() {
+        const base = `${root}/${uniqueId('erase')}`;
+        const first = await put(`${base}/u1/a.bin`, bytesOf('one'));
+
+        // An overwritten key is what a store that keeps versions would still
+        // hold after a plain delete.
+        await put(`${base}/u1/a.bin`, bytesOf('two!'));
+
+        assert.equal(await store.deletePrefix(`${base}/u1/`), 1);
+        assert.equal(await store.head(`${base}/u1/a.bin`), null);
+        assert.deepEqual((await store.list(`${base}/u1/`, 10)).objects, []);
+        assert.equal(await store.readRange(`${base}/u1/a.bin`, 4, first.etag), 'changed');
+      },
+    },
+    {
       name: 'deletePrefix refuses an empty prefix or one without a trailing slash',
       async run() {
         await assert.rejects(async () => store.deletePrefix(''));
