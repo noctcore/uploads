@@ -9,6 +9,10 @@
  * allowlist in `scripts/runtime-dependencies.json` does not, and also when the
  * allowlist names one the manifest no longer has, so the list never goes stale.
  *
+ * Packages still marked `private` (shells that do not ship yet) are checked
+ * too: their dependencies ship the day the flag comes off, so they are decided
+ * now, not then.
+ *
  * To add a runtime dependency, add it to the allowlist in the same pull
  * request and say why in its description.
  *
@@ -33,8 +37,7 @@ const problems: string[] = [];
 
 const published = readdirSync(PACKAGES)
   .sort()
-  .map((dir) => JSON.parse(readFileSync(join(PACKAGES, dir, 'package.json'), 'utf8')) as Manifest)
-  .filter((manifest) => manifest.private !== true);
+  .map((dir) => JSON.parse(readFileSync(join(PACKAGES, dir, 'package.json'), 'utf8')) as Manifest);
 
 for (const manifest of published) {
   const allowed = allowlist[manifest.name];
@@ -59,7 +62,7 @@ for (const manifest of published) {
 }
 
 for (const name of Object.keys(allowlist).filter((n) => !published.some((m) => m.name === n)))
-  problems.push(`${name}: in the allowlist but not a published package`);
+  problems.push(`${name}: in the allowlist but not a package in packages/`);
 
 if (problems.length > 0) {
   console.error(

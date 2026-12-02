@@ -23,6 +23,14 @@ The release job runs only on `main`. Never run `npm publish` by hand for a real 
 push release tags by hand. If a run fails halfway, re-run the failed workflow: `changeset publish`
 skips versions that already exist on npm.
 
+## Packages that do not ship yet
+
+A package that is not ready to release keeps `"private": true` in its `package.json`. Changesets
+never publishes a private package, so a push to `main` with no changeset pending cannot publish an
+empty shell. The lane that ships a package removes the flag in the same pull request as the
+package's first changeset. Today `@noctcore/uploads-s3`, `@noctcore/uploads-redis` and
+`@noctcore/uploads-nestjs` are private; `@noctcore/uploads` is publishable.
+
 ## Checks before a release
 
 `bun run check:package` (publint and arethetypeswrong) and `bun run release:dry-run` (build, then

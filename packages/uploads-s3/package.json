@@ -1,6 +1,7 @@
 {
   "name": "@noctcore/uploads-s3",
   "version": "0.0.0",
+  "private": true,
   "description": "S3 object store for @noctcore/uploads: AWS, Cloudflare R2, MinIO and RustFS profiles, with the strongest presigned bind each store supports.",
   "license": "MIT",
   "type": "module",
