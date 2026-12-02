@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
+  createReadStream,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -327,23 +328,78 @@ describe('local disk store releases what it was given on failure', () => {
     expect(body.destroyed).toBe(true);
   });
 
-  it('reports a missing path or a Windows lock error on its own directories as the store refusal', async () => {
+  it('reports a missing path on its own directories (and a lock error on Windows) as the store refusal', async () => {
     await put('w/first.txt');
 
     const internals = store as unknown as { refusalFor(error: unknown): Promise<unknown> };
 
-    for (const code of ['ENOENT', 'EPERM', 'EACCES', 'EBUSY']) {
-      const cause = Object.assign(new Error(`${code}: open tmp/x`), { code });
+    const codes =
+      process.platform === 'win32' ? ['ENOENT', 'EPERM', 'EACCES', 'EBUSY'] : ['ENOENT'];
+
+    for (const code of codes) {
+      const cause = Object.assign(new Error(`${code}: open tmp/x`), {
+        code,
+        path: join(root, 'tmp', 'x'),
+      });
+
       const refusal = await internals.refusalFor(cause);
 
       expect(refusal).toBeInstanceOf(UploadsUsageError);
       expect((refusal as Error).cause).toBe(cause);
     }
 
+    // A path outside the root, or none, is not the store's directory moving.
+    for (const path of [join(outside, 'x'), undefined]) {
+      const foreign = Object.assign(new Error('ENOENT: elsewhere'), { code: 'ENOENT', path });
+
+      expect(await internals.refusalFor(foreign)).toBe(foreign);
+    }
+
+    // Lock codes are ordinary errors off Windows.
+    const passThrough = process.platform === 'win32' ? [] : ['EPERM', 'EACCES', 'EBUSY'];
+
+    for (const code of passThrough) {
+      const locked = Object.assign(new Error(code), { code, path: join(root, 'tmp', 'x') });
+
+      expect(await internals.refusalFor(locked)).toBe(locked);
+    }
+
     // Anything else stays what it was.
     const other = Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' });
 
     expect(await internals.refusalFor(other)).toBe(other);
+  });
+
+  it("does not report the caller's own body stream failure as a moved store directory", async () => {
+    await put('b/first.txt');
+
+    const missing = join(outside, 'no-such-file');
+
+    const failure = store.putStream('b/second.txt', createReadStream(missing), {
+      length: 3,
+      contentType: 'text/plain',
+    });
+
+    await expect(failure).rejects.toMatchObject({ code: 'ENOENT', path: missing });
+    await expect(failure).rejects.not.toBeInstanceOf(UploadsUsageError);
+
+    // A permission error from the caller's stream is not a store lock error off Windows.
+    if (process.platform === 'win32') return;
+
+    const denied = Object.assign(new Error('EACCES: permission denied, open body'), {
+      code: 'EACCES',
+      path: join(outside, 'body'),
+    });
+
+    const body = new Readable({
+      read() {
+        this.destroy(denied);
+      },
+    });
+
+    await expect(
+      store.putStream('b/third.txt', body, { length: 3, contentType: 'text/plain' }),
+    ).rejects.toBe(denied);
   });
 
   it('putStream destroys the body and refuses with the store error when tmp/ was replaced', async () => {

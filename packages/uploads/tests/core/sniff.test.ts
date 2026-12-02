@@ -102,6 +102,19 @@ describe('looksActive', () => {
     expect(looksActive(ascii('<'))).toBe(false);
   });
 
+  it('passes a full window of bytes that are not text at all, since no markup can be seen', () => {
+    expect(looksActive(new Uint8Array(64).fill(0xff))).toBe(false);
+    expect(looksActive(new Uint8Array(64).fill(0x80))).toBe(false);
+    expect(looksActive(new Uint8Array(200).fill(0xff))).toBe(false);
+  });
+
+  it('flags a < whose next character the window cut in half', () => {
+    const cut = new Uint8Array([...ascii(' '.repeat(61)), 0x3c, 0xe2, 0x82]);
+
+    expect(cut).toHaveLength(64);
+    expect(looksActive(cut)).toBe(true);
+  });
+
   it('passes text that does not start with markup', () => {
     expect(looksActive(ascii('name,email\na,b'))).toBe(false);
     expect(looksActive(ascii('<3 to everyone, a < b'))).toBe(false);
