@@ -154,7 +154,7 @@ export abstract class ProxiedUploadRoute {
     if (policy === undefined) return refuse(response, 404, 'not_found');
 
     try {
-      await this.handle(policy, grant, request, response);
+      await this.#handle(policy, grant, request, response);
     } catch (error) {
       // A throw from allow, receive or accepted: answer like any other
       // refusal, with Connection: close, so the body is not drained. An
@@ -175,7 +175,10 @@ export abstract class ProxiedUploadRoute {
     }
   }
 
-  private async handle(
+  // A real private name, not a TypeScript `private`: a subclass (or plain JS)
+  // that defines its own `handle` neither collides with it nor replaces the
+  // route body.
+  async #handle(
     policy: Policy,
     grant: string,
     request: IncomingMessage,
@@ -218,6 +221,11 @@ export abstract class ProxiedUploadRoute {
   /**
    * Runs once an upload is sealed; its return value is the 201 body. Record
    * the key in your database here. Default: `{ key, size, type }`.
+   *
+   * If it throws, the upload is already sealed: the client gets a 500, the
+   * grant is spent, and the sealed object is not deleted; nothing claims it
+   * until the orphan reconciler finds it after its age floor. Keep the work
+   * here small and retry-safe, or catch your own failure and answer with it.
    */
   protected accepted(upload: AcceptedUpload): unknown {
     const { key, size, type } = upload.result;

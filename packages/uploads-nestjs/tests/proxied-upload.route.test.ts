@@ -217,6 +217,27 @@ describe('ProxiedUploadRoute', () => {
     expect(seen).toEqual(['document']);
   });
 
+  it('keeps the route body when a subclass defines a member named handle', async () => {
+    @Controller('uploads')
+    class Handling extends ProxiedUploadRoute {
+      static calls = 0;
+
+      // An app's own helper that happens to be called handle.
+      handle(): string {
+        Handling.calls += 1;
+
+        return 'mine';
+      }
+    }
+
+    const { url, grant } = await start({ route: Handling });
+
+    const answer = await post(`${url}/uploads/document/${await grant()}`, octet(PDF.length), PDF);
+
+    expect(answer.status).toBe(201);
+    expect(Handling.calls).toBe(0);
+  });
+
   it('answers with what accepted returns', async () => {
     const recorded: AcceptedUpload[] = [];
 
