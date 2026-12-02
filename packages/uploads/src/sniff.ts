@@ -90,10 +90,19 @@ export function sniff(leading: Uint8Array): SniffableType | null {
   return isoBmffType(bytes);
 }
 
-/** The text the leading bytes decode to, honouring a UTF-16 byte order mark. */
+/** The text the leading bytes decode to, honouring a UTF-16 or UTF-32 byte order mark. */
 function decodeLeading(bytes: Uint8Array): string {
-  const encoding =
-    bytes[0] === 0xff && bytes[1] === 0xfe
+  // UTF-32 has no decoder: drop its byte order mark and read the rest as
+  // UTF-8, where dropping NULs (below) leaves the ASCII markup it spells.
+  const utf32 =
+    (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0xfe && bytes[3] === 0xff) ||
+    (bytes[0] === 0xff && bytes[1] === 0xfe && bytes[2] === 0 && bytes[3] === 0);
+
+  const body = utf32 ? bytes.subarray(4) : bytes;
+
+  const encoding = utf32
+    ? 'utf-8'
+    : bytes[0] === 0xff && bytes[1] === 0xfe
       ? 'utf-16le'
       : bytes[0] === 0xfe && bytes[1] === 0xff
         ? 'utf-16be'
@@ -101,7 +110,7 @@ function decodeLeading(bytes: Uint8Array): string {
 
   // A NUL is never part of markup, and dropping it also reads UTF-16 and
   // UTF-32 text without a byte order mark as the ASCII it spells.
-  return [...new TextDecoder(encoding, { fatal: false }).decode(bytes)]
+  return [...new TextDecoder(encoding, { fatal: false }).decode(body)]
     .filter((char) => char !== '\u0000')
     .join('');
 }
@@ -116,14 +125,19 @@ function decodeLeading(bytes: Uint8Array): string {
  * (UTF-8, UTF-16 LE and BE), NULs and whitespace, a `<` followed by a letter,
  * `!` (doctype, comment, CDATA), `?` (XML declaration, processing
  * instruction) or `/` is refused, so namespaced tags (`<a:script>`), leading
- * comments and tags no list names are all covered. A window that is nothing
- * but padding is refused too, since the start cannot be seen.
+ * comments and tags no list names are all covered. A full window that is
+ * nothing but padding, or padding and a final bare `<` whose next character
+ * was cut off, is refused too, since the start cannot be seen.
  */
 export function looksActive(leading: Uint8Array): boolean {
   const window = leading.subarray(0, SNIFF_BYTES);
-  const text = decodeLeading(window).trimStart();
+  const full = window.length >= SNIFF_BYTES;
+  let text = decodeLeading(window).trimStart();
 
-  if (text === '') return window.length >= SNIFF_BYTES;
+  // A character cut in half by the window decodes as U+FFFD: it was not seen.
+  if (full) text = text.replace(/\uFFFD+$/u, '');
+
+  if (text === '' || text === '<') return full;
 
   return /^<[A-Za-z!?/]/u.test(text);
 }
