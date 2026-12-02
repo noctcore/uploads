@@ -55,9 +55,29 @@ describe('looksActive', () => {
   it('flags HTML, SVG and script starts, after a BOM and whitespace, in any case', () => {
     expect(looksActive(HTML)).toBe(true);
     expect(looksActive(SVG)).toBe(true);
-    expect(looksActive(ascii('﻿  \n<HTML>'))).toBe(true);
+    expect(looksActive(ascii('\uFEFF  \n<HTML>'))).toBe(true);
     expect(looksActive(ascii('<script>x</script>'))).toBe(true);
+    expect(looksActive(ascii('<?xml version="1.0"?><data/>'))).toBe(true);
+    expect(looksActive(ascii('</p><p>'))).toBe(true);
+  });
+
+  it('flags a start hidden by a UTF-16 byte order mark or NULs', () => {
+    const utf16be = new Uint8Array([0xfe, 0xff, ...[...ascii('<svg>')].flatMap((b) => [0, b])]);
+    const utf32le = new Uint8Array([...ascii('<html>')].flatMap((b) => [b, 0, 0, 0]));
+
+    expect(looksActive(utf16be)).toBe(true);
+    expect(looksActive(utf32le)).toBe(true);
+  });
+
+  it('flags a window that is only padding, since its start cannot be seen', () => {
+    expect(looksActive(ascii(`${' '.repeat(64)}<html>`))).toBe(true);
+    expect(looksActive(ascii('   '))).toBe(false);
+  });
+
+  it('passes text that does not start with markup', () => {
     expect(looksActive(ascii('name,email\na,b'))).toBe(false);
-    expect(looksActive(ascii('<?xml version="1.0"?><data/>'))).toBe(false);
+    expect(looksActive(ascii('<3 to everyone, a < b'))).toBe(false);
+    expect(looksActive(ascii('  plain text <html> later on'))).toBe(false);
+    expect(looksActive(new Uint8Array())).toBe(false);
   });
 });
