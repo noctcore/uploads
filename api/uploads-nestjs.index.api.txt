@@ -43,6 +43,7 @@ fenceFromAuth [function]: (auth: SessionEpochSource) => EpochFence
 InjectUploads [function]: () => PropertyDecorator & ParameterDecorator
 ProxiedUploadRoute [class]
     (new) (uploads: Uploads): ProxiedUploadRoute
+    private handle
     protected accepted(upload: AcceptedUpload): unknown
     protected allow(_request: IncomingMessage, _policy: Policy): boolean | Promise<boolean>
     protected readonly logger: Logger
