@@ -51,7 +51,9 @@ const ENVIRONMENTS: Readonly<Record<string, Environment>> = {
 function readEnvironment(nodeEnv: string | undefined): Environment {
   if (nodeEnv === undefined || nodeEnv === '') return 'development';
 
-  const environment = ENVIRONMENTS[nodeEnv];
+  // Own keys only: `constructor` or `__proto__` would otherwise find a name on
+  // Object.prototype and come back as an "environment".
+  const environment = Object.hasOwn(ENVIRONMENTS, nodeEnv) ? ENVIRONMENTS[nodeEnv] : undefined;
 
   if (environment === undefined)
     throw new Error(`NODE_ENV must be production, development or test (got ${nodeEnv})`);

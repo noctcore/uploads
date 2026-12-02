@@ -18,6 +18,11 @@ describe('readConfig', () => {
     expect(() => readConfig({ ...SECRETS, NODE_ENV: 'staging' })).toThrow(/NODE_ENV must be/u);
   });
 
+  it('refuses NODE_ENV values that are names on Object.prototype', () => {
+    for (const nodeEnv of ['constructor', 'toString', '__proto__', 'hasOwnProperty'])
+      expect(() => readConfig({ ...SECRETS, NODE_ENV: nodeEnv })).toThrow(/NODE_ENV must be/u);
+  });
+
   it('refuses RustFS without keys from the environment', () => {
     expect(() => readConfig({ ...SECRETS, STORE: 'rustfs' })).toThrow(
       'STORE=rustfs needs S3_ACCESS_KEY and S3_SECRET_KEY (see .env.example)',
