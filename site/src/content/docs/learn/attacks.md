@@ -32,8 +32,10 @@ checked again at commit.
 
 **HTML or SVG renamed to `.png` (stored XSS).** The sealed copy's first 64 bytes are matched
 against a signature table; the stored type and the key's extension come from what the bytes are,
-not from what the client declared. SVG, HTML and other types a browser executes are refused in a
-policy unless it names an `allowActiveContent` reason.
+not from what the client declared. SVG, HTML, XML and other types a browser executes are refused
+in a policy unless it names an `allowActiveContent` reason. A type that has no signature (text,
+CSV) is refused when its first bytes start any markup: a tag, a doctype, a comment or an XML
+declaration, after byte order marks (UTF-8 or UTF-16) and whitespace.
 
 ## U4
 
@@ -46,14 +48,19 @@ pinned to its ETag.
 
 **Path traversal or key choice through the filename.** Keys are `<prefix>/<scope>/<uuid>.<ext>`,
 built only by the package. No API takes a filename; the original name goes through
-`displayName()` and is used only in `Content-Disposition`. The local-disk development store
-refuses `..`, absolute paths, NUL bytes, Windows separators and symlinks.
+`displayName()` and is used only in `Content-Disposition`. A scope or prefix may not be a Windows
+device name. The local-disk development store never turns a key into a path: each object is one
+file named by the SHA-256 of its key, so no key picks a directory and keys that differ only in
+case stay apart on a case-insensitive disk. It refuses `..`, absolute paths, NUL bytes, Windows
+separators and device names, never follows a symlink, and checks after every write that the file
+landed inside its root.
 
 ## U6
 
 **IDOR through a key.** `parseKey(policy, key).ownedBy(scope)` is the only way to accept a key
-back from a client: an exact match of the policy's key shape, then the owner check. A grant is
-bound to its principal and scope.
+back from a client: an exact match of the policy's key shape, then the owner check. Downloads
+take only a key `ownedBy` made, never a raw string, so a key from a request cannot be served
+without an owner check. A grant is bound to its principal and scope.
 
 ## U7
 
@@ -68,22 +75,24 @@ again when it is spent. Logout-all, a password change or a role change kills out
 
 ## U9
 
-**Malware stored and served.** The sealed copy is scanned in full. Infected and unavailable both
-refuse: a scanner that is down, slow, over its stream limit or answering something unexpected
-never lets a file through.
+**Malware stored and served.** The sealed copy is scanned in full, and a clean verdict from a
+scanner that did not read every byte is not believed. Infected and unavailable both refuse: a
+scanner that is down, slow, over its stream limit, cut off before its reply ends or answering
+something unexpected never lets a file through.
 
 ## U10
 
 **Unchecked bytes left in the bucket.** The `stage/` prefix is the quarantine: nothing serves it.
 Production refuses to start without an expiration rule on it (or `lifecycle: 'external'` written
-out), and `sweepStaged()` backs the rule up. `reconcile()` finds sealed objects no row claims.
+out), and `sweepStaged()` backs the rule up, paging so young objects never hide old ones. A seal
+that throws part way deletes its sealed copy. `reconcile()` finds sealed objects no row claims.
 
 ## U11
 
 **The reconciler deleting a live upload.** Objects younger than 24 hours are never deleted (boot
 refuses a floor below 12 times the longest grant TTL), undated objects are kept, objects written
-before the newest database restore plus one hour are kept, and nothing is deleted until the
-reconciler is armed.
+before the newest database restore plus one hour are kept, objects whose key the package did not
+build are never touched, and nothing is deleted until the reconciler is armed.
 
 ## U12
 

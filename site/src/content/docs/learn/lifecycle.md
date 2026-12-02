@@ -45,15 +45,18 @@ of a later upload:
 | Unsafe setup | Refusal |
 |---|---|
 | A policy without `types`, `maxBytes` or `prefix` | does not type-check, and `definePolicy` throws |
-| SVG, HTML, script or a wildcard type in `types` | throws unless `allowActiveContent` names a reason |
+| SVG, HTML, XML (any `+xml` type), script or a wildcard type in `types` | throws unless `allowActiveContent` names a reason |
+| Two types sharing a key extension, or an unsniffable type taking a sniffed extension (`png`, `pdf`, ...) | throws |
+| A prefix or scope that is a Windows device name (`con`, `nul`, `com1`, ...) | throws |
 | `serve.disposition: 'inline'` with a type that is not a sniffed image | throws |
 | `maxBytes` above the store's single-put limit, or above the scanner's stream maximum with `scan: 'required'` | throws at boot |
+| A limit (`maxBytes`, the store's `maxObjectBytes`, the scanner's `streamMaxBytes`, an orphan option) that is not a positive safe integer | throws at boot |
 | `scan: 'required'` with the scanner off; a scanner or fence off without a reason | throws at boot |
 | `grantTtl` above 15 minutes, `downloadTtl` above 1 hour | throws |
 | A presigned policy on a store that cannot bind the size | throws at boot |
-| Production without an expiration rule on `stage/` (unless `lifecycle: 'external'`) | throws at boot |
+| Production on a bucket that does not answer `present` for an expiration rule on `stage/` (unless `lifecycle: 'external'`) | throws at boot |
 | Production on a development store, a store that accepts unsigned writes, a copy that ignores the ETag, or a process-local grant store | throws at boot |
-| Production on a bucket that answers as public, or whose access cannot be read without `bucketAccess: 'private-asserted'` | throws at boot |
+| Production on a bucket that answers as public, or that does not answer `private` without `bucketAccess: 'private-asserted'` | throws at boot |
 | An orphan age floor below 12 times the longest grant TTL | throws at boot |
 
 Every operator assertion that replaces a check (an external lifecycle rule, a private bucket, a
