@@ -1,7 +1,8 @@
 // The smoke test: boots the whole AppModule on the memory store with a
 // scripted scanner and no Redis, then walks both upload shapes the way a
 // browser would. No Docker; runs in every CI leg.
-import type { IncomingHttpHeaders } from 'node:http';
+import { request as httpRequest, type IncomingHttpHeaders, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 
 import type { INestApplication } from '@nestjs/common';
@@ -271,6 +272,70 @@ describe('AppModule', () => {
     }
 
     expect((await browser.send('GET', '/health')).status).toBe(200);
+  });
+
+  it('document: a client that goes away mid download closes the store stream', async () => {
+    const browser = await signedIn(app);
+    const path = await documentIntent(browser, PDF);
+
+    await browser.raw('POST', path, {
+      headers: {
+        origin: 'http://app.test',
+        'sec-fetch-site': 'same-origin',
+        'x-csrf-token': browser.cookies.get('csrf') ?? '',
+        'content-type': 'application/octet-stream',
+      },
+      bytes: PDF,
+    });
+
+    const [row] = (await browser.send('GET', '/documents')).body['documents'] as { id: string }[];
+    const open = store.open.bind(store);
+
+    // A store stream that never fails and never ends on its own: only the
+    // route can close it, so `destroyed` proves the route did.
+    const source = new Readable({ read() {} });
+
+    source.push(PDF.subarray(0, 4));
+    store.open = () => Promise.resolve(source);
+
+    await app.listen(0, '127.0.0.1');
+
+    try {
+      const { port } = (app.getHttpServer() as Server).address() as AddressInfo;
+
+      await new Promise<void>((resolve, reject) => {
+        const abort = httpRequest(
+          {
+            host: '127.0.0.1',
+            port,
+            path: `/documents/${row?.id ?? ''}/download`,
+            headers: {
+              cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+            },
+          },
+          (response) => {
+            // The first bytes arrived: the client leaves.
+            response.once('data', () => {
+              abort.destroy();
+              resolve();
+            });
+          },
+        );
+
+        abort.on('error', () => undefined);
+        abort.setTimeout(3000, () => reject(new Error('no response')));
+        abort.end();
+      });
+
+      const deadline = Date.now() + 2000;
+
+      while (!source.destroyed && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(source.destroyed).toBe(true);
+    } finally {
+      store.open = open;
+    }
   });
 
   it('sweeps work as plain functions without Redis', async () => {
