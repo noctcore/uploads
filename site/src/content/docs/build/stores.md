@@ -1,0 +1,147 @@
+---
+title: Object stores
+description: The S3 store's profiles, the presigned bind each store enforces, the capabilities they declare, and the Redis grant store.
+---
+
+The core never trusts a store to be safe by default. Each store declares what it can enforce
+(`capabilities`), and `createUploads` refuses at boot any policy the store cannot back. The S3 store
+(`@noctcore/uploads-s3`) declares its capabilities from a **profile**; the grant store
+(`@noctcore/uploads-redis`) keeps the single-use grants.
+
+## The S3 store
+
+```ts
+import { createS3Client, s3Store } from '@noctcore/uploads-s3';
+
+const store = s3Store({
+  client: createS3Client({
+    profile: 'r2',
+    region: 'auto',
+    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+    credentials: { accessKeyId, secretAccessKey },
+  }),
+  bucket: 'uploads',
+  profile: 'r2',
+});
+```
+
+Build the client with `createS3Client`. It sets connection and socket inactivity timeouts (5 s and
+60 s by default, so a stalled store fails a request while a large upload that is still moving is
+never cut off), path-style URLs where the profile needs them, and checksums only where an operation
+requires one: the SDK's default adds a checksum of an empty body to every presigned PUT, which the
+browser's real body then fails.
+
+## Profiles and binds
+
+A presigned upload goes from the browser straight to the bucket, so only the store can enforce its
+size and type. Each profile uses the strongest bind its store enforces:
+
+| Profile | Store | Bind (default first) | Notes |
+| --- | --- | --- | --- |
+| `aws` | Amazon S3 | `post-policy`, `signed-put` | Proved by the owner-run store probe; no AWS credentials in CI. |
+| `r2` | Cloudflare R2 | `signed-put` | R2 has no POST uploads. Proved by the owner-run R2 probe before 0.1.0. |
+| `rustfs` | RustFS | `signed-put`, `post-policy` | Runs the conformance suite in CI through both binds. |
+| `s3rver` | s3rver | `post-policy` | Local development only, refused in production (below). |
+
+- **`post-policy`**: a presigned POST whose policy pins `content-length-range` to exactly the
+  declared size, `$key` to the server-minted staging key and `$Content-Type` to the declared type,
+  and expires with the grant.
+- **`signed-put`**: a presigned PUT whose signature covers `content-length`, `content-type`,
+  `content-md5` (the MD5 the client declared at intent) and `if-none-match: *`. The presigner leaves
+  `content-type` unsigned by default and would move `x-amz-*` headers into the query, where a client
+  may drop them; the store names all four as signed headers, so a request that changes or leaves out
+  any of them is refused by the store, and `if-none-match: *` makes the URL write once. The client
+  must send the four headers exactly as the intent's `upload.headers` lists them.
+
+Pick the other bind where the store has both: `s3Store({ ..., presign: 'signed-put' })`. A bind the
+store does not have (a POST policy on R2) throws at construction.
+
+There is no MinIO profile: its community image is no longer published and nothing here runs
+against it. MinIO speaks the AWS path; if you use it, run the store probe against it first.
+
+## Capabilities
+
+| Capability | `aws` | `r2` | `rustfs` | `s3rver` |
+| --- | --- | --- | --- | --- |
+| `presign` | `post-policy` | `signed-put` | `signed-put` | `post-policy` |
+| `conditionalCopy` | yes | yes | yes | no |
+| `enforcesSignatures` | yes | yes | yes | no |
+| `developmentOnly` | no | no | no | yes |
+| `maxObjectBytes` | 5 GiB | 5 GiB | 5 GiB | 5 GiB |
+
+`maxObjectBytes` is one PutObject's limit; lower it with `maxObjectBytes` and boot refuses a policy
+above it.
+
+**s3rver** accepts unsigned writes to any key and ignores the conditional headers the seal and the
+size cap rest on, so it declares that it enforces nothing, and production refuses it at boot. It is
+for a quick local loop (`docker compose up s3rver`); the conformance suite runs on RustFS.
+
+## What the store does on each call
+
+- Reads and copies are pinned: `If-Match` on reads, `x-amz-copy-source-if-match` on copies, and the
+  ETag in the answer is compared too, so a store that ignored the pin still answers `changed`.
+- The 64-byte sniff reads a `Range` and stops at 64 bytes even if a store sends more.
+- A streaming upload is counted on the way out, refused when it is longer or shorter than declared,
+  and the key is deleted after any failure, in case the store kept the object before the failure
+  reached the app.
+- Listings page with `StartAfter` and report `truncated` honestly; a prefix delete throws on any key
+  that failed, and checks that nothing is left.
+- Download URLs sign `response-content-type` and `response-content-disposition`, so a tampered query
+  is refused.
+
+## The bucket report
+
+In production, `createUploads` reads the bucket through `store.inspect('stage/')`:
+
+- `stageExpiration` is `present` only for an enabled rule that expires every current object under
+  `stage/` (a prefix filter, no tag or size filter, an expiration in days or by date).
+- `publicAccess` is `private` when Block Public Access has every switch on, or when the bucket
+  policy and the ACL were both read and neither grants everyone; `public` when either does.
+  AWS's own `GetBucketPolicyStatus` decides on `aws`. RustFS 1.0.7 answers that call with
+  `IsPublic: false` for a policy that lets anyone read, so on `rustfs` the policy document is read
+  instead, and a grant to everyone with a condition is `unreadable`.
+
+Whatever the credentials or the store cannot answer (a 403, an API the store does not implement)
+is `unreadable`, never a guess, and boot refuses it until the operator asserts the rule or the
+private bucket (`lifecycle: 'external'`, `bucketAccess: 'private-asserted'`). A network failure or
+a server error throws.
+
+## Server-side encryption and ETags
+
+The seal checks that the sealed copy carries the ETag of the bytes that were checked. A store whose
+copy gets a new ETag therefore refuses every upload as `changed`: it fails closed, it never accepts
+unchecked bytes.
+
+- **RustFS with SSE-S3**: a copy gets a new ETag (an integration test proves it), so keep SSE off on
+  the uploads bucket, or every commit is refused.
+- **AWS with SSE-KMS** (or SSE-C): the ETag is not the MD5 of the content and a copy gets a new one,
+  so the same refusal follows. SSE-S3, the AWS default, keeps the content ETag and works.
+
+## Proving a store: the store probe
+
+CI runs the conformance suite on RustFS. For R2 and AWS, which CI cannot reach, the owner runs the
+same suite against a real bucket with `packages/uploads-s3/scripts/store-probe.ts`; the steps, and
+what to paste back, are in
+[RELEASING.md](https://github.com/noctcore/uploads/blob/main/RELEASING.md#the-r2-probe). It is
+also the way to check any other S3-compatible store before you rely on it.
+
+## The Redis grant store
+
+```ts
+import { redisGrantStore } from '@noctcore/uploads-redis';
+import { Redis } from 'ioredis';
+
+const grants = redisGrantStore(new Redis(process.env.REDIS_URL), { prefix: 'uploads:grant:' });
+
+await grants.verify(); // optional: refuse an old Redis at boot instead of at the first upload
+```
+
+- A grant is written once with its TTL in the same command (`SET key record PX ttl NX`) and spent
+  with one `GETDEL`, so of any number of concurrent commits exactly one gets it.
+- It needs Redis 6.2 or later (GETDEL). An older server is refused with a clear error at the first
+  call, or at `verify()`; CI runs the grant store conformance on Redis 7.4 and 6.2.
+- Keys are `<prefix><sha256 of the grant>`; the store never sees the grant secret, only the hash
+  and the serialized record the core hands it.
+- Any Redis error throws; `take` answers null only when Redis says the grant does not exist.
+- The app owns the client and closes it. Use `noeviction` (or a Redis that holds nothing else
+  evictable): an evicted grant is a refused upload, never an accepted one.

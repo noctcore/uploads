@@ -49,7 +49,7 @@ No multipart parsing, no image processing, no fetch-by-URL import.
 | Package | What it is |
 | --- | --- |
 | [`@noctcore/uploads`](packages/uploads) | The core: policies, keys, grants, sniffing, sealing, sweeps, memory and local-disk stores, the clamd scanner, the conformance suite. No runtime dependencies. |
-| [`@noctcore/uploads-s3`](packages/uploads-s3) | The S3 adapter with `aws`, `r2`, `minio` and `rustfs` profiles. |
+| [`@noctcore/uploads-s3`](packages/uploads-s3) | The S3 store with `aws`, `r2` and `rustfs` profiles (and `s3rver` for local development), each declaring the presigned bind the store enforces. |
 | [`@noctcore/uploads-redis`](packages/uploads-redis) | The Redis grant store. |
 | [`@noctcore/uploads-nestjs`](packages/uploads-nestjs) | The NestJS module, the proxied upload route and the sweeps on `@noctcore/jobs`. |
 

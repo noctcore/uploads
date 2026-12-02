@@ -53,7 +53,10 @@ export default defineConfig({
         },
         {
           label: 'Build',
-          items: [{ label: 'Getting started', link: '/build/getting-started/' }],
+          items: [
+            { label: 'Getting started', link: '/build/getting-started/' },
+            { label: 'Object stores', link: '/build/stores/' },
+          ],
         },
         {
           label: 'Reference',
