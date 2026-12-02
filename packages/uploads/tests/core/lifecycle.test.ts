@@ -16,6 +16,7 @@ import {
   bodyOf,
   documentPolicy,
   md5,
+  owned,
   PDF,
   PNG,
   presignedUpload,
@@ -285,9 +286,13 @@ describe('downloads', () => {
       body: bodyOf(PDF),
     });
 
-    const download = await r.uploads.openDownload(r.document, result.ok ? result.key : '', {
-      filename: 'Umowa ż.pdf',
-    });
+    const download = await r.uploads.openDownload(
+      r.document,
+      owned(r, r.document, result.ok ? result.key : ''),
+      {
+        filename: 'Umowa ż.pdf',
+      },
+    );
 
     expect(download?.headers).toEqual({
       'Content-Type': 'application/pdf',
@@ -303,20 +308,14 @@ describe('downloads', () => {
 
   it('refuses inline on an attachment policy and keys of another policy', async () => {
     const r = await rig();
+    const missing = owned(r, r.document, 'docs/t/00000000-0000-4000-8000-000000000000.pdf');
 
     await expect(
-      r.uploads.openDownload(r.document, 'docs/t/00000000-0000-4000-8000-000000000000.pdf', {
-        disposition: 'inline',
-      }),
+      r.uploads.openDownload(r.document, missing, { disposition: 'inline' }),
     ).rejects.toThrow(/attachments only/u);
 
-    await expect(
-      r.uploads.downloadUrl(r.avatar, 'docs/t/00000000-0000-4000-8000-000000000000.pdf'),
-    ).rejects.toThrow(UploadsUsageError);
-
-    expect(
-      await r.uploads.openDownload(r.document, 'docs/t/00000000-0000-4000-8000-000000000000.pdf'),
-    ).toBeNull();
+    await expect(r.uploads.downloadUrl(r.avatar, missing)).rejects.toThrow(UploadsUsageError);
+    expect(await r.uploads.openDownload(r.document, missing)).toBeNull();
   });
 
   it('downloadUrl lets an inline policy force attachment', async () => {
@@ -328,7 +327,7 @@ describe('downloads', () => {
     });
 
     const url = new URL(
-      await r.uploads.downloadUrl(r.avatar, result.ok ? result.key : '', {
+      await r.uploads.downloadUrl(r.avatar, owned(r, r.avatar, result.ok ? result.key : ''), {
         disposition: 'attachment',
         filename: 'me.png',
       }),

@@ -71,7 +71,7 @@ describe('U16 public-bucket-refused-in-production', () => {
   });
 
   it('a download link is short-lived and pins type and disposition', async () => {
-    const { rig, PNG, presignedUpload } = await import('../support');
+    const { rig, owned, PNG, presignedUpload } = await import('../support');
     const r = await rig();
 
     const result = await r.uploads.commit(r.avatar, {
@@ -79,14 +79,13 @@ describe('U16 public-bucket-refused-in-production', () => {
       principalId: 'user-1',
     });
 
-    const url = new URL(await r.uploads.downloadUrl(r.avatar, result.ok ? result.key : ''));
+    const key = owned(r, r.avatar, result.ok ? result.key : '');
+    const url = new URL(await r.uploads.downloadUrl(r.avatar, key));
 
     expect(url.searchParams.get('response-content-type')).toBe('image/png');
     expect(url.searchParams.get('response-content-disposition')).toBe('inline');
     expect(Number(url.searchParams.get('expires'))).toBe(300);
 
-    await expect(
-      r.uploads.downloadUrl(r.avatar, result.ok ? result.key : '', { ttl: 3_600_001 }),
-    ).rejects.toThrow();
+    await expect(r.uploads.downloadUrl(r.avatar, key, { ttl: 3_600_001 })).rejects.toThrow();
   });
 });

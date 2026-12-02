@@ -13,6 +13,7 @@ import {
   unsniffable,
   type IntentInput,
   type MemoryObjectStoreOptions,
+  type OwnedKey,
   type Policy,
   type PresignedUpload,
   type Uploads,
@@ -136,6 +137,16 @@ export async function presignedUpload(
   if (sent.status >= 300) throw new Error(`presigned upload refused: ${sent.status}`);
 
   return intent.grant;
+}
+
+/** `key` as a download takes it: parsed under `policy` and owned by `scope` (its own scope by default). */
+export function owned(r: Rig, policy: Policy, key: string, scope?: string): OwnedKey {
+  const parsed = r.uploads.parseKey(policy, key);
+  const result = parsed?.ownedBy(scope ?? parsed.scope) ?? null;
+
+  if (result === null) throw new Error(`not an owned key of ${policy.name}: ${key}`);
+
+  return result;
 }
 
 /** The staging key a grant points at, read from the store (tests only). */

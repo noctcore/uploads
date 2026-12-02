@@ -70,7 +70,23 @@ export interface ParsedKey {
   /** The type the extension stands for under this policy. */
   readonly type: string;
   /** This key when it belongs to `scope`, otherwise null. */
-  ownedBy(scope: string): ParsedKey | null;
+  ownedBy(scope: string): OwnedKey | null;
+}
+
+/**
+ * A parsed key that `ownedBy` matched to its owner scope: the only key
+ * `downloadUrl` and `openDownload` take. Only `ownedBy` makes one; a raw
+ * string or a hand-built object is refused.
+ */
+export interface OwnedKey extends ParsedKey {
+  readonly owner: string;
+}
+
+const ownedKeys = new WeakSet<object>();
+
+/** Whether `value` is an {@link OwnedKey} made by `ownedBy` (not a look-alike object). */
+export function isOwnedKey(value: unknown): value is OwnedKey {
+  return typeof value === 'object' && value !== null && ownedKeys.has(value);
 }
 
 /**
@@ -96,13 +112,21 @@ export function parseKey(policy: Policy, input: unknown): ParsedKey | null {
 
   if (entry === undefined) return null;
 
-  const parsed: ParsedKey = {
+  const parsed: ParsedKey = Object.freeze({
     key: input,
     scope,
     ext,
     type: entry.type,
-    ownedBy: (owner) => (isValidScope(owner) && owner === scope ? parsed : null),
-  };
+    ownedBy: (owner: string) => {
+      if (!isValidScope(owner) || owner !== scope) return null;
+
+      const owned: OwnedKey = Object.freeze({ ...parsed, owner });
+
+      ownedKeys.add(owned);
+
+      return owned;
+    },
+  });
 
   return parsed;
 }
