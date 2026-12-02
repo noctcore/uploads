@@ -1,16 +1,135 @@
 ---
 title: Getting started
-description: Where the packages stand and what each one will be for.
+description: The four packages, what to install, and a first upload from policy to download.
 ---
 
-Nothing is published yet, so there is nothing to install. The workspace has four packages, each an
-empty shell until its lane lands:
+Nothing is published yet (0.x, pre-release); the commands below are what installing will look like.
+To try it today, run [`examples/basic`](https://github.com/noctcore/uploads/tree/main/examples/basic)
+from a clone.
 
-| Package | What it is |
-| --- | --- |
-| `@noctcore/uploads` | The core: policies, keys, grants, sniffing, sealing, sweeps, the memory and local-disk stores (development only: production refuses them, and the local-disk store does not defend against another process writing to its root), the clamd scanner and the conformance suite. No runtime dependencies. |
-| `@noctcore/uploads-s3` | The S3 store with `aws`, `r2` and `rustfs` profiles (and `s3rver` for local development): see [Object stores](../stores/). |
-| `@noctcore/uploads-redis` | The Redis grant store. |
-| `@noctcore/uploads-nestjs` | The NestJS module, the proxied upload route and the sweeps on `@noctcore/jobs`. |
+## The packages
 
-This page becomes the install and first-upload guide with the first release.
+| Package | What it is | Peers |
+| --- | --- | --- |
+| `@noctcore/uploads` | The core: policies, keys, grants, sniffing, sealing, sweeps, boot refusals, the clamd scanner (`@noctcore/uploads/clamd`) and the conformance suites (`@noctcore/uploads/testing`). Memory and local-disk stores for tests and development; production refuses them, and the local-disk store does not defend against another process writing to its root ([threat model](../../learn/threat-model/)). | none |
+| `@noctcore/uploads-s3` | The S3 store with the `aws`, `r2` and `rustfs` profiles, and `s3rver` for local development: see [Object stores](../stores/). | `@aws-sdk/client-s3`, `@aws-sdk/s3-presigned-post`, `@aws-sdk/s3-request-presigner` |
+| `@noctcore/uploads-redis` | The Redis grant store: single-use grants written once and spent with one `GETDEL`. | `ioredis` |
+| `@noctcore/uploads-nestjs` | The NestJS module, the proxied upload route and the sweeps on `@noctcore/jobs`: see [NestJS](../nestjs/). | `@nestjs/common`, `@nestjs/core`, optionally `@noctcore/jobs` |
+
+```sh
+bun add @noctcore/uploads @noctcore/uploads-s3 @noctcore/uploads-redis
+bun add @aws-sdk/client-s3 @aws-sdk/s3-presigned-post @aws-sdk/s3-request-presigner ioredis
+bun add @noctcore/uploads-nestjs   # for a NestJS app
+```
+
+## 1. Write the policies
+
+A policy is everything an upload may be, decided once. There is no default size and no wildcard
+type.
+
+```ts
+import { definePolicy, mib, unsniffable } from '@noctcore/uploads';
+
+export const avatar = definePolicy('avatar', {
+  prefix: 'avatars', // keys are avatars/<scope>/<uuid>.<ext>
+  types: { 'image/png': 'sniffed', 'image/jpeg': 'sniffed' },
+  maxBytes: mib(5),
+  shapes: ['presigned'], // the browser uploads straight to the bucket
+  scan: 'required',
+  serve: { disposition: 'inline' }, // allowed: every type is a sniffed image
+});
+
+export const document = definePolicy('document', {
+  prefix: 'docs',
+  types: {
+    'application/pdf': 'sniffed',
+    'text/plain': unsniffable('no magic number; served as an attachment'),
+  },
+  maxBytes: mib(20),
+  shapes: ['proxied'], // raw octet-stream through your API
+  scan: 'required',
+});
+```
+
+## 2. Create the service
+
+`createUploads` is async because it runs [the boot refusals](../../reference/boot-refusals/) first:
+in production it reads the bucket's lifecycle rules and public access.
+
+```ts
+import { createUploads, mib } from '@noctcore/uploads';
+import { clamd } from '@noctcore/uploads/clamd';
+import { redisGrantStore } from '@noctcore/uploads-redis';
+import { createS3Client, s3Store } from '@noctcore/uploads-s3';
+
+const uploads = await createUploads({
+  environment: 'production', // written out, never read from NODE_ENV
+  store: s3Store({ client: createS3Client({ profile: 'aws', region, credentials }), bucket, profile: 'aws' }),
+  grants: redisGrantStore(redis),
+  fence: { read: (userId) => auth.context.sessions.readEpoch(userId) },
+  scanner: clamd({ host: 'clamd', port: 3310, streamMaxBytes: mib(25) }),
+  policies: [avatar, document],
+});
+```
+
+Every option, and what each refuses, is in [Configuration](../../reference/configuration/).
+
+## 3. Presigned: intent, upload, commit
+
+In an authorized handler, the app decides who and which scope; the package decides everything
+about the bytes.
+
+```ts
+const intent = await uploads.intent(avatar, {
+  principalId: user.id,
+  scope: user.id,
+  size, // exact bytes the browser will send
+  type, // the declared type
+  md5, // base64 MD5 of the file; required on a signed-put store (R2, RustFS)
+});
+if (!intent.ok) return refuse(intent.reason); // 'size' | 'type' | 'md5'
+
+// Hand intent.grant and intent.upload to the browser. It uploads with
+// intent.upload: a POST with fields, or a PUT with headers it must send as given.
+
+const result = await uploads.commit(avatar, { grant, principalId: user.id });
+if (!result.ok) return refuse(result.reason); // 'size', 'type', 'signature', 'infected', ...
+await db.user.update({ where: { id: user.id }, data: { avatarKey: result.key } });
+```
+
+## 4. Proxied: intent, then the raw body
+
+```ts
+const intent = await uploads.intent(document, { principalId: user.id, scope: user.id, size, type });
+// The browser posts the raw file:
+//   POST /uploads/document/<grant>
+//   Content-Type: application/octet-stream
+//   Content-Length: <size>
+const result = await uploads.receive(document, {
+  grant,
+  contentType: req.headers['content-type'],
+  contentLength: req.headers['content-length'],
+  transferEncoding: req.headers['transfer-encoding'],
+  body: req,
+});
+```
+
+In NestJS, `ProxiedUploadRoute` is that route: see [NestJS](../nestjs/).
+
+## 5. Serve it
+
+Keys come back from clients only through `parseKey(...).ownedBy(scope)`, and that owned key is the
+only thing a download takes:
+
+```ts
+const key = uploads.parseKey(avatar, row.avatarKey)?.ownedBy(user.id);
+if (key) return { url: await uploads.downloadUrl(avatar, key) }; // short-lived, type pinned
+
+const file = await uploads.openDownload(document, owned, { filename: row.name });
+// file.headers: the pinned type, attachment, nosniff, a sandbox CSP
+```
+
+## 6. Sweep
+
+Staged objects nobody committed and sealed objects no row claims are cleaned up by
+[the sweeps](../sweeps/), on `@noctcore/jobs` or any scheduler.

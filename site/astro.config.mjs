@@ -49,18 +49,27 @@ export default defineConfig({
             { label: 'Why this exists', link: '/learn/overview/' },
             { label: 'The upload lifecycle', link: '/learn/lifecycle/' },
             { label: 'The attack table', link: '/learn/attacks/' },
+            { label: 'The threat model', link: '/learn/threat-model/' },
           ],
         },
         {
           label: 'Build',
           items: [
             { label: 'Getting started', link: '/build/getting-started/' },
+            { label: 'NestJS', link: '/build/nestjs/' },
             { label: 'Object stores', link: '/build/stores/' },
+            { label: 'Scanning with clamd', link: '/build/scanning/' },
+            { label: 'Sweeps', link: '/build/sweeps/' },
           ],
         },
         {
           label: 'Reference',
-          items: [{ label: 'Changelog', link: '/reference/changelog/' }],
+          items: [
+            { label: 'Configuration', link: '/reference/configuration/' },
+            { label: 'Boot refusals', link: '/reference/boot-refusals/' },
+            { label: 'API reports', link: '/reference/api/' },
+            { label: 'Changelog', link: '/reference/changelog/' },
+          ],
         },
       ],
     }),
