@@ -6,9 +6,10 @@
 //
 // Stopped by: uploads.ts `receive` takes the raw octet-stream body (a type
 // no global parser claims) and never reads a refused body; the grant, not the
-// session, is the credential, so the route needs no CSRF exemption. The CSRF
-// half (auth's csrfGate reads a header before any parser) is proved in the
-// example app by `upload-route-requires-csrf-header` (U3 lane).
+// session, is the credential, so the route needs no CSRF exemption. The Nest
+// route is proved in packages/uploads-nestjs/tests/proxied-upload.route.test.ts
+// and the CSRF half (auth's csrfGate reads headers before any parser) in
+// examples/basic/tests/app.test.ts, `upload-route-requires-csrf-header`.
 // Learn: The attack table, U18 (/uploads/learn/attacks/#u18)
 import { describe, expect, it } from 'vitest';
 
