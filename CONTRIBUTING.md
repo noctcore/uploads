@@ -12,11 +12,11 @@
 
 ```
 packages/uploads            core: policies, keys, grants, sniffing, sealing, sweeps, stores, clamd
-packages/uploads-s3         S3 adapter (aws, r2, minio and rustfs profiles)
+packages/uploads-s3         S3 adapter (aws, r2, rustfs and s3rver profiles), the store probe
 packages/uploads-redis      Redis grant store
 packages/uploads-nestjs     NestJS module, the proxied upload route, sweeps on @noctcore/jobs
 site/                       the docs site (Starlight)
-docker-compose.yml          MinIO, RustFS, clamd and Redis for the integration suites
+docker-compose.yml          RustFS, s3rver, clamd and Redis for the integration suites
 ```
 
 Each package has `src/` and `tests/`; integration suites are `tests/integration/*.int.test.ts`.
@@ -24,7 +24,7 @@ Each package has `src/` and `tests/`; integration suites are `tests/integration/
 ## Checks
 
 ```sh
-bun run services:up          # docker compose: MinIO, RustFS, clamd and Redis
+bun run services:up          # docker compose: RustFS, s3rver, clamd and Redis
 bun run gate                 # everything CI runs, in order
 bun run services:down
 ```
@@ -33,8 +33,11 @@ bun run services:down
 `check:workflows`, `check:package`, `test` and `test:integration`.
 
 - `test:integration` reads the service URLs from the environment (values in `.env.example`, matching
-  `docker-compose.yml`). Without them the integration suites skip locally; CI sets
-  `UPLOADS_REQUIRE_SERVICES=1` so they can never skip there.
+  `docker-compose.yml`; export them, or copy the file to `.env`, which Bun loads). Without them the
+  integration suites skip locally; CI sets `UPLOADS_REQUIRE_SERVICES=1` so they can never skip there.
+- RustFS runs the S3 conformance and integration suites. s3rver is there for quick local development
+  and gets a smoke test only: it accepts unsigned writes and ignores the conditional headers the seal
+  and the size cap rest on. R2 and AWS are proved by the owner-run store probe (RELEASING.md).
 - `bun run format` rewrites every file with Prettier; `format:check` only reports.
 - `bun run lint` uses type information, so never run it with `--cache`. `bunx eslint . --fix`
   applies the blank-line rules.
@@ -66,7 +69,7 @@ bun run services:down
 |---|---|---|
 | Formatting, types, lint, API report, runtime deps, workflows, package shape | `build · lint · typecheck · package shape` | `bun run gate` (first eight steps) |
 | Unit and type tests | `test`, `test · windows` | `bun run test` |
-| Integration on real services | `integration · minio · rustfs · clamd · redis` | `bun run services:up && bun run test:integration` |
+| Integration on real services | `integration · rustfs · s3rver · clamd · redis` | `bun run services:up && bun run test:integration` |
 | A changeset on every package change | `changeset status` | `bun run changeset` |
 | CodeQL, dependency review | `codeql`, `dependency review` | CI only |
 
