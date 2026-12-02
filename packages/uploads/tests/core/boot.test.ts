@@ -66,6 +66,37 @@ describe('definePolicy refuses', () => {
     );
   });
 
+  it('XML and other script-capable types, any +xml type included', () => {
+    for (const type of [
+      'application/xml',
+      'text/xml',
+      'application/x-javascript',
+      'application/vnd.mozilla.xul+xml',
+      'application/rss+xml',
+    ]) {
+      expect(policy({ types: { [type]: unsniffable('feeds', { ext: 'xml' }) } })).toThrow(
+        /allowActiveContent/u,
+      );
+    }
+  });
+
+  it('two types sharing an extension, or an unsniffable type taking a sniffed extension', () => {
+    expect(
+      policy({
+        types: {
+          'text/plain': unsniffable('notes'),
+          'text/x-notes': unsniffable('notes', { ext: 'txt' }),
+        },
+      }),
+    ).toThrow(/share the extension "txt"/u);
+
+    for (const ext of ['png', 'jpg', 'gif', 'webp', 'avif', 'heic', 'pdf', 'zip']) {
+      expect(policy({ types: { 'application/x-thing': unsniffable('custom', { ext }) } })).toThrow(
+        /sniffed type uses/u,
+      );
+    }
+  });
+
   it("'sniffed' on a type without a signature, and unsniffable without a reason or an extension", () => {
     expect(policy({ types: { 'text/plain': 'sniffed' } })).toThrow(/no signature/u);
     expect(policy({ types: { 'text/plain': unsniffable('') } })).toThrow(/reason/u);

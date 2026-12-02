@@ -34,8 +34,6 @@ const KNOWN_EXTENSIONS: Readonly<Record<string, string>> = {
   'application/zip': 'zip',
   'text/plain': 'txt',
   'text/csv': 'csv',
-  'application/xml': 'xml',
-  'text/xml': 'xml',
   'application/json': 'json',
   'application/rtf': 'rtf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
@@ -45,10 +43,15 @@ const KNOWN_EXTENSIONS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Types a browser may execute when it renders them. Refused in `types`
- * unless the policy names an `allowActiveContent` reason.
+ * Types a browser may execute when it renders them (any XML can carry XHTML
+ * script or an XSLT stylesheet). Refused in `types`, together with every
+ * `+xml` type, unless the policy names an `allowActiveContent` reason.
  */
 const ACTIVE_TYPES = new Set([
+  'application/xml',
+  'text/xml',
+  'application/x-javascript',
+  'application/vnd.mozilla.xul+xml',
   'image/svg+xml',
   'text/html',
   'application/xhtml+xml',
@@ -137,7 +140,7 @@ function readType(name: string, type: string, rule: TypeRule, activeAllowed: boo
   if (!MEDIA_TYPE.test(type))
     fail(name, `"${type}" is not a lowercase type/subtype; wildcards are refused`);
 
-  if (ACTIVE_TYPES.has(type) && !activeAllowed) {
+  if ((ACTIVE_TYPES.has(type) || type.endsWith('+xml')) && !activeAllowed) {
     fail(
       name,
       `"${type}" can run script in a browser; set allowActiveContent with a reason to admit it`,
@@ -162,6 +165,35 @@ function readType(name: string, type: string, rule: TypeRule, activeAllowed: boo
     fail(name, `unsniffable "${type}" needs an ext of 1 to 10 lowercase letters or digits`);
 
   return { type, rule: 'unsniffable', ext, reason: rule.reason };
+}
+
+/** Extensions the signature table can give a sealed key. */
+const SNIFFED_EXTENSIONS = new Set(SNIFFABLE_TYPES.map((type) => KNOWN_EXTENSIONS[type]));
+
+/**
+ * A key's extension names its type when the key is parsed back, so two types
+ * of one policy may not share one, and an unsniffable type may not take an
+ * extension the signature table gives (a `.png` key whose bytes were never
+ * sniffed as a PNG).
+ */
+function checkExtensions(name: string, types: ReadonlyMap<string, TypeEntry>): void {
+  const owners = new Map<string, string>();
+
+  for (const entry of types.values()) {
+    const owner = owners.get(entry.ext);
+
+    if (owner !== undefined)
+      fail(name, `"${entry.type}" and "${owner}" share the extension "${entry.ext}"`);
+
+    if (entry.rule === 'unsniffable' && SNIFFED_EXTENSIONS.has(entry.ext)) {
+      fail(
+        name,
+        `unsniffable "${entry.type}" takes the extension "${entry.ext}", which a sniffed type uses`,
+      );
+    }
+
+    owners.set(entry.ext, entry.type);
+  }
 }
 
 function readDuration(
@@ -233,6 +265,8 @@ export function definePolicy(name: string, options: PolicyOptions): Policy {
 
   for (const [type, rule] of Object.entries(input.types))
     types.set(type, readType(name, type, rule, activeAllowed));
+
+  checkExtensions(name, types);
 
   const disposition = input.serve?.disposition ?? 'attachment';
 
