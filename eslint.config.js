@@ -23,7 +23,7 @@ import tseslint from 'typescript-eslint';
 
 const TS = ['**/*.ts'];
 const TESTS = ['**/tests/**/*.ts'];
-const SCRIPTS = ['scripts/**/*.ts', '**/*.config.ts'];
+const SCRIPTS = ['scripts/**/*.ts', 'packages/*/scripts/**/*.ts', '**/*.config.ts'];
 
 // The statement kinds `padding-line-between-statements` treats as one step.
 const DECLARATIONS = ['const', 'let', 'var'];
@@ -122,7 +122,7 @@ export default tseslint.config(
   {
     // Command-line scripts print for a person reading a terminal, not for a
     // log pipeline, so a sentence with the value in it is the right output.
-    files: ['scripts/**/*.ts'],
+    files: ['scripts/**/*.ts', 'packages/*/scripts/**/*.ts'],
     rules: { 'noctcore-observability/structured-log-arguments': 'off' },
   },
   {
@@ -137,8 +137,9 @@ export default tseslint.config(
     },
   },
   {
-    // Integration suites talk to real services (MinIO, RustFS, clamd, Redis) by design.
-    files: ['**/*.int.test.ts', 'packages/*/tests/support/**/*.ts'],
+    // Integration suites and the store probe talk to real services (RustFS,
+    // s3rver, clamd, Redis, an owner's R2 bucket) by design.
+    files: ['**/*.int.test.ts', 'packages/*/tests/support/**/*.ts', 'packages/*/scripts/**/*.ts'],
     rules: {
       'noctcore-code-quality/no-real-network-in-unit-tests': 'off',
     },

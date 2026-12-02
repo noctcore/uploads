@@ -1,8 +1,7 @@
 {
   "name": "@noctcore/uploads-s3",
   "version": "0.0.0",
-  "private": true,
-  "description": "S3 object store for @noctcore/uploads: AWS, Cloudflare R2, MinIO and RustFS profiles, with the strongest presigned bind each store supports.",
+  "description": "S3 object store for @noctcore/uploads: AWS S3, Cloudflare R2 and RustFS profiles (and s3rver for local development), with the strongest presigned bind each store enforces.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -31,7 +30,6 @@
     "upload",
     "s3",
     "r2",
-    "minio",
     "rustfs",
     "presigned"
   ],
@@ -53,7 +51,8 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:integration": "vitest run --config vitest.integration.config.ts --passWithNoTests"
+    "test:integration": "vitest run --config vitest.integration.config.ts --passWithNoTests",
+    "probe": "bun scripts/store-probe.ts"
   },
   "dependencies": {
     "@noctcore/uploads": "0.0.0"
@@ -69,8 +68,8 @@
     "vitest": "^5.1.0"
   },
   "peerDependencies": {
-    "@aws-sdk/client-s3": ">=3.600.0 <4",
-    "@aws-sdk/s3-presigned-post": ">=3.600.0 <4",
-    "@aws-sdk/s3-request-presigner": ">=3.600.0 <4"
+    "@aws-sdk/client-s3": ">=3.729.0 <4",
+    "@aws-sdk/s3-presigned-post": ">=3.729.0 <4",
+    "@aws-sdk/s3-request-presigner": ">=3.729.0 <4"
   }
 }
