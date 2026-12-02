@@ -214,9 +214,21 @@ export interface Uploads {
     readonly limit?: number;
     readonly startAfter?: string | null;
   }): Promise<sweeps.StagedSweepResult>;
+  /**
+   * List the policy's sealed objects (at most `orphans.scanCap` keys) and
+   * delete, when `armed`, the ones nothing claims. Like `sweepStaged`, each
+   * run continues where the previous run of this instance for the same policy
+   * stopped and starts over at the end, so a prefix larger than the cap is
+   * covered over several runs; `startAfter` (a key, or null for the start)
+   * overrides that.
+   */
   reconcile(
     policy: Policy,
-    options: { readonly claimIndex: ClaimIndex; readonly armed: boolean },
+    options: {
+      readonly claimIndex: ClaimIndex;
+      readonly armed: boolean;
+      readonly startAfter?: string | null;
+    },
   ): Promise<sweeps.ReconcileResult>;
 }
 
@@ -296,6 +308,9 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
 
   // Where the next staged sweep starts: after the last key the previous run saw.
   let stagedCursor: string | null = null;
+
+  // Where the next reconcile of each policy starts, by policy name.
+  const reconcileCursors = new Map<string, string | null>();
 
   const registered = (policy: Policy): Policy => {
     if (byName.get(policy.name) !== policy)
@@ -785,7 +800,22 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
       return result;
     },
 
-    reconcile: (policy, options) =>
-      sweeps.reconcile(sweepDeps, registered(policy), reconcileSettings, options),
+    reconcile: async (policy, options) => {
+      const known = registered(policy);
+
+      const startAfter =
+        options.startAfter === undefined
+          ? (reconcileCursors.get(known.name) ?? null)
+          : options.startAfter;
+
+      const result = await sweeps.reconcile(sweepDeps, known, reconcileSettings, {
+        ...options,
+        startAfter,
+      });
+
+      reconcileCursors.set(known.name, result.resumeAfter);
+
+      return result;
+    },
   };
 }

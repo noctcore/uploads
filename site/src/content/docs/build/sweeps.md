@@ -57,9 +57,36 @@ What it never deletes:
   right.
 
 It deletes at most 200 objects per scope per run and lists at most 50,000 (`orphans.deleteCapPerScope`,
-`orphans.scanCap`), and reports `truncated` when it stopped early. Every run returns its counts
-(`listed`, `claimed`, `orphans`, `young`, `undated`, `preRestore`, `foreign`, `capped`, `deleted`,
-`failed`) for your metrics.
+`orphans.scanCap`). A prefix larger than the cap is covered over several runs: a run that stopped
+early reports `truncated: true` and a `resumeAfter` key, and the next run of the same instance for
+that policy continues after it, starting over once it reaches the end (pass `startAfter` with a key,
+or `null` for the start, to choose yourself). Each replica keeps its own position in memory, so a
+restart begins again at the start of the prefix. Every run returns its counts (`listed`, `claimed`,
+`orphans`, `young`, `undated`, `preRestore`, `foreign`, `capped`, `deleted`, `failed`) for your
+metrics.
+
+## Erasing a scope
+
+`uploads.purgeScope(policy, scope)` erases everything one scope (usually one user) holds under a
+policy and returns how many keys it removed. It deletes the sealed objects under the policy's prefix
+and the staged objects of the same scope under `stage/<policy>/<scope>/`, so an upload that was
+never committed does not outlive the account. It throws when any delete fails; resolving means
+nothing of the scope is left in the bucket.
+
+On a versioned bucket (versioning `Enabled` or `Suspended`) the S3 store lists every object version
+and delete marker under the prefix and deletes them by version id, so nothing of the scope stays
+readable by version id either. When the store cannot say whether the bucket is versioned, it takes
+the safe side and deletes by version. Unversioned buckets are untouched by this and delete the
+current objects as before.
+
+What it cannot do: backups, replicas and snapshots of the bucket, a CDN cache that already holds a
+download, and copies your own code made elsewhere. A plain `delete` on a versioned bucket (the
+orphan reconciler's, or the one that removes a sealed copy a check refused) only hides the object
+behind a delete marker and keeps its bytes as a noncurrent version. The package serves nothing by
+version id, and `purgeScope` removes those versions later, but they stay in the bucket until then
+or until a `NoncurrentVersionExpiration` rule removes them, which is why the boot check asks for
+one on `stage/`. A refused sealed copy is therefore not erased at refusal time on a versioned
+bucket.
 
 ## On @noctcore/jobs
 

@@ -157,3 +157,96 @@ describe('U11 foreign-object-never-deleted', () => {
     expect(r.store.keys()).toEqual([...foreign].sort());
   });
 });
+
+describe('U11 reconciler-resumes-past-scan-cap', () => {
+  const orphanKeys = (r: Awaited<ReturnType<typeof rig>>) =>
+    r.store.keys().filter((key) => key.startsWith('avatars/'));
+
+  it('covers a prefix larger than scanCap over several runs, then starts over', async () => {
+    const r = await rig({ config: { orphans: { scanCap: 2 } } });
+
+    for (let i = 0; i < 5; i += 1) {
+      await r.uploads.commit(r.avatar, {
+        grant: await presignedUpload(r, PNG),
+        principalId: 'user-1',
+      });
+    }
+
+    r.clock.advance(hours(25));
+
+    const runs = [];
+
+    for (let i = 0; i < 3; i += 1)
+      runs.push(await r.uploads.reconcile(r.avatar, { claimIndex: nothingClaimed, armed: true }));
+
+    expect(runs.map((run) => [run.listed, run.deleted, run.truncated])).toEqual([
+      [2, 2, true],
+      [2, 2, true],
+      [1, 1, false],
+    ]);
+
+    expect(runs.map((run) => run.resumeAfter === null)).toEqual([false, false, true]);
+    expect(orphanKeys(r)).toEqual([]);
+  });
+
+  it('lets the caller choose where to start, null for the beginning', async () => {
+    const r = await rig({ config: { orphans: { scanCap: 2 } } });
+
+    for (let i = 0; i < 3; i += 1) {
+      await r.uploads.commit(r.avatar, {
+        grant: await presignedUpload(r, PNG),
+        principalId: 'user-1',
+      });
+    }
+
+    r.clock.advance(hours(25));
+
+    const [first, , last] = orphanKeys(r);
+
+    const rest = await r.uploads.reconcile(r.avatar, {
+      claimIndex: nothingClaimed,
+      armed: false,
+      startAfter: first ?? null,
+    });
+
+    expect(rest).toMatchObject({ listed: 2, orphans: 2, truncated: false, resumeAfter: null });
+
+    const fresh = await r.uploads.reconcile(r.avatar, {
+      claimIndex: nothingClaimed,
+      armed: false,
+      startAfter: null,
+    });
+
+    expect(fresh).toMatchObject({ listed: 2, truncated: true });
+    expect(fresh.resumeAfter).not.toBe(last);
+  });
+
+  it('reaches the tail of a prefix above the cap while reporting only', async () => {
+    const r = await rig({ config: { orphans: { scanCap: 2 } } });
+
+    for (let i = 0; i < 5; i += 1) {
+      await r.uploads.commit(r.avatar, {
+        grant: await presignedUpload(r, PNG),
+        principalId: 'user-1',
+      });
+    }
+
+    r.clock.advance(hours(25));
+
+    const runs = [];
+
+    for (let i = 0; i < 3; i += 1) {
+      const run = await r.uploads.reconcile(r.avatar, { claimIndex: nothingClaimed, armed: false });
+
+      runs.push(run);
+    }
+
+    expect(runs.map((run) => [run.orphans, run.deleted])).toEqual([
+      [2, 0],
+      [2, 0],
+      [1, 0],
+    ]);
+
+    expect(orphanKeys(r)).toHaveLength(5);
+  });
+});

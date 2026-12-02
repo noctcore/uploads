@@ -56,6 +56,13 @@ export function sealedKey(policy: Policy, scope: string, ext: string): string {
   return `${policy.prefix}/${scope}/${randomUUID()}.${ext}`;
 }
 
+/** The prefix that holds every staged (unchecked) object of one scope under a policy. */
+export function stagingScopePrefix(policy: Policy, scope: string): string {
+  assertScope(scope);
+
+  return `${STAGE_PREFIX}/${policy.name}/${scope}/`;
+}
+
 /** The prefix that holds every object of one scope under a policy. */
 export function scopePrefix(policy: Policy, scope: string): string {
   assertScope(scope);
