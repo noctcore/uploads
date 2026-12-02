@@ -51,7 +51,8 @@ import {
   unlink,
   type FileHandle,
 } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
+import process from 'node:process';
 import type { Readable } from 'node:stream';
 
 import { isDeviceName } from '../device-names';
@@ -159,6 +160,11 @@ async function neutralize(handle: FileHandle): Promise<void> {
   }
 }
 
+/** An error listener that only keeps an error event from being uncaught. */
+function ignore(): void {
+  // The failure is reported by whatever reads the stream.
+}
+
 function isLocked(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
 
@@ -235,21 +241,28 @@ export class LocalDiskStore implements ObjectStore {
   private async refusalFor(error: unknown): Promise<unknown> {
     if (error instanceof UploadsUsageError) return error;
 
-    if (isMissing(error)) {
-      return new UploadsUsageError('local store directory moved during the call', {
-        cause: error,
-      });
-    }
+    // Only a failure on a path inside the store's own root says the store's
+    // directories moved. An error from the caller's body stream (a missing
+    // source file, a permission error on it) names a path elsewhere and stays
+    // what it was.
+    if (this.isOwnPath(error)) {
+      if (isMissing(error)) {
+        return new UploadsUsageError('local store directory moved during the call', {
+          cause: error,
+        });
+      }
 
-    // Windows answers a directory that is being renamed with a lock error
-    // instead of ENOENT. The cause cannot be told apart from a real
-    // permission problem on the store's own directory, so the message names
-    // both and the original error is kept as the cause.
-    if (isLocked(error)) {
-      return new UploadsUsageError(
-        'local store directory was moved, locked or not writable during the call',
-        { cause: error },
-      );
+      // Windows answers a directory that is being renamed with a lock error
+      // instead of ENOENT. The cause cannot be told apart from a real
+      // permission problem on the store's own directory, so the message names
+      // both and the original error is kept as the cause. On other platforms
+      // these codes are ordinary errors and pass through.
+      if (process.platform === 'win32' && isLocked(error)) {
+        return new UploadsUsageError(
+          'local store directory was moved, locked or not writable during the call',
+          { cause: error },
+        );
+      }
     }
 
     try {
@@ -259,6 +272,17 @@ export class LocalDiskStore implements ObjectStore {
     }
 
     return error;
+  }
+
+  /** Whether a filesystem error names a path under this store's root (as given or as resolved). */
+  private isOwnPath(error: unknown): boolean {
+    const path = (error as { path?: unknown } | null)?.path;
+
+    if (typeof path !== 'string') return false;
+
+    return [this.root, this.realRoot].some(
+      (root) => root !== null && (path === root || path.startsWith(`${root}${sep}`)),
+    );
   }
 
   /** The path of a key's file. The key is validated; it never becomes part of the path. */
@@ -395,6 +419,11 @@ export class LocalDiskStore implements ObjectStore {
   ): Promise<Written> {
     let path: string;
     let handle: FileHandle;
+
+    // The body may fail (a missing source file) while the store is still
+    // opening its temp file, before anything reads it; without a listener
+    // that error would crash the process. The read below still throws it.
+    body.on('error', ignore);
 
     try {
       const { tmp } = await this.base();

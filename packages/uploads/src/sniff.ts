@@ -135,7 +135,10 @@ export function looksActive(leading: Uint8Array): boolean {
   let text = decodeLeading(window).trimStart();
 
   // A character cut in half by the window decodes as U+FFFD: it was not seen.
-  if (full) text = text.replace(/\uFFFD+$/u, '');
+  // Only after a `<` is the cut character the one that would have said what
+  // the tag is; a window of bytes that are not text (all 0xFF) is binary,
+  // not a hidden start.
+  if (full && /<\uFFFD+$/u.test(text)) text = text.replace(/\uFFFD+$/u, '');
 
   if (text === '' || text === '<') return full;
 

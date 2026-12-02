@@ -126,10 +126,14 @@ describe('local disk store under a directory swap', () => {
 
     await put('seed/first.txt');
 
+    // Each swapper reports how many swaps it made on stdout when it exits.
     const children = ['objects', 'tmp'].map((dir) => {
       const child = spawn(process.execPath, [swapper, join(root, dir), outside, '1500']);
+      let out = '';
 
-      return new Promise<void>((resolve) => child.on('exit', () => resolve()));
+      child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
+
+      return new Promise<number>((resolve) => child.on('exit', () => resolve(Number(out) || 0)));
     });
 
     const outcomes: { key: string; error: unknown }[] = [];
@@ -137,7 +141,18 @@ describe('local disk store under a directory swap', () => {
 
     while (Date.now() < end) outcomes.push(...(await concurrentPuts(outcomes.length, 16)));
 
-    await Promise.all(children);
+    const swaps = (await Promise.all(children)).reduce((sum, count) => sum + count, 0);
+
+    // Without the symlink privilege (Windows) the swapper cannot swap; anywhere
+    // else a swapper that never ran, or never swapped, would make this test
+    // pass without testing anything.
+    const canSwap = process.platform !== 'win32';
+
+    expect(!canSwap || swaps > 0).toBe(true);
+
+    expect(!canSwap || outcomes.some((outcome) => outcome.error instanceof UploadsUsageError)).toBe(
+      true,
+    );
 
     const strays = outcomes
       .map((outcome) => outcome.error)
