@@ -74,6 +74,34 @@ describe('looksActive', () => {
     expect(looksActive(ascii('   '))).toBe(false);
   });
 
+  it('flags a full window that ends on a bare < after padding, and UTF-32 with a byte order mark', () => {
+    const utf16le = (text: string) =>
+      new Uint8Array([0xff, 0xfe, ...[...ascii(text)].flatMap((b) => [b, 0])]);
+
+    const utf32be = new Uint8Array([
+      0,
+      0,
+      0xfe,
+      0xff,
+      ...[...ascii('<html>')].flatMap((b) => [0, 0, 0, b]),
+    ]);
+
+    const utf32le = new Uint8Array([
+      0xff,
+      0xfe,
+      0,
+      0,
+      ...[...ascii('<svg>')].flatMap((b) => [b, 0, 0, 0]),
+    ]);
+
+    expect(looksActive(ascii(`${' '.repeat(63)}<svg`))).toBe(true);
+    expect(looksActive(utf16le(`${' '.repeat(30)}<s`).subarray(0, 64))).toBe(true);
+    expect(looksActive(utf32be)).toBe(true);
+    expect(looksActive(utf32le)).toBe(true);
+    // A short text that is only a bare < is not a cut-off start.
+    expect(looksActive(ascii('<'))).toBe(false);
+  });
+
   it('passes text that does not start with markup', () => {
     expect(looksActive(ascii('name,email\na,b'))).toBe(false);
     expect(looksActive(ascii('<3 to everyone, a < b'))).toBe(false);
