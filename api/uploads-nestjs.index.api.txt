@@ -26,12 +26,14 @@
 }
 
 ## runtime exports
+DEFAULT_REFUSAL_STATUS
 InjectUploads
 ProxiedUploadRoute
 REFUSAL_STATUS
 UPLOADS
 UploadsModule
 fenceFromAuth
+refusalStatus
 
 ## declarations
 AcceptedUpload [interface]
@@ -39,6 +41,7 @@ AcceptedUpload [interface]
     readonly policy: Policy
     readonly request: IncomingMessage
     readonly result: Accepted
+DEFAULT_REFUSAL_STATUS [const]: 422
 fenceFromAuth [function]: (auth: SessionEpochSource) => EpochFence
 InjectUploads [function]: () => PropertyDecorator & ParameterDecorator
 ProxiedUploadRoute [class]
@@ -49,7 +52,8 @@ ProxiedUploadRoute [class]
     protected readonly logger: Logger
     protected readonly uploads: Uploads
     upload(policyName: string, grant: string, request: IncomingMessage, response: ServerResponse): Promise<void>
-REFUSAL_STATUS [const]: Readonly<Record<ReceiveRefusal, number>>
+REFUSAL_STATUS [const]: Readonly<Partial<Record<ReceiveRefusal, number>>>
+refusalStatus [function]: (reason: ReceiveRefusal) => number
 SessionEpochSource [interface]
     readonly context: { readonly sessions: { readEpoch(userId: string): Promise<number>; }; }
 UPLOADS [const]: "noctcore.uploads:instance"
