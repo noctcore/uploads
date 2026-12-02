@@ -112,7 +112,7 @@ services:
       retries: 30
       start_period: 5s
   redis:
-    image: redis:7.4-alpine
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: ['redis-server', '--maxmemory-policy', 'noeviction']
     ports: ['6405:6379']
     healthcheck:
@@ -121,7 +121,7 @@ services:
       timeout: 2s
       retries: 20
   redis-6.2:
-    image: redis:6.2-alpine
+    image: redis:6.2-alpine@sha256:3f9c6e23ed6bea3b41d0ef709fc164c1a0b7c00d5a21a60e0e9c33ada5496881
     command: ['redis-server', '--maxmemory-policy', 'noeviction']
     ports: ['6406:6379']
     healthcheck:
