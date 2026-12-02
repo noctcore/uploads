@@ -227,3 +227,24 @@ starlight-toc a[aria-current='true'] {
   color: var(--nc-text-strong);
   background: color-mix(in oklch, var(--nc-accent-soft) 45%, transparent);
 }
+
+/*
+ * The brand hero (assets/brand/hero-*.svg) is a 1040 x 680 drawing with small
+ * labels, so it takes the full content width under the copy instead of
+ * Starlight's narrow side column.
+ */
+.hero > img {
+  order: 2;
+  width: 100%;
+  max-width: 65rem;
+}
+
+@media (min-width: 50rem) {
+  .hero {
+    grid-template-columns: 100%;
+  }
+
+  .hero > img {
+    width: 100%;
+  }
+}

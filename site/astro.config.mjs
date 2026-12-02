@@ -11,6 +11,11 @@ export default defineConfig({
   integrations: [
     starlight({
       title: '@noctcore/uploads',
+      logo: {
+        light: './src/assets/brand/logo-light.svg',
+        dark: './src/assets/brand/logo-dark.svg',
+        replacesTitle: true,
+      },
       favicon: '/favicon.svg',
       customCss: ['./src/styles/tokens.css', './src/styles/theme.css'],
       expressiveCode: {
