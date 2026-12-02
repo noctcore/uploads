@@ -225,4 +225,50 @@ describe('ProxiedUploadRoute', () => {
     expect(recorded).toHaveLength(1);
     expect(recorded[0]).toMatchObject({ grant: secret, policy: { name: 'document' } });
   });
+
+  it('answers 500 internal with Connection: close when the grant store throws', async () => {
+    const { url, grant, grants } = await start();
+    const secret = await grant();
+
+    grants.take = () => Promise.reject(new Error('redis down'));
+
+    const failed = await post(`${url}/uploads/document/${secret}`, octet(PDF.length), PDF);
+
+    expect(failed).toMatchObject({
+      status: 500,
+      headers: { connection: 'close' },
+      body: { error: { code: 'internal' } },
+    });
+  });
+
+  it('answers 500 internal with Connection: close when allow or accepted throws', async () => {
+    @Controller('uploads')
+    class Throwing extends ProxiedUploadRoute {
+      static where: 'allow' | 'accepted' = 'allow';
+
+      protected override allow(): boolean {
+        if (Throwing.where === 'allow') throw new Error('limiter down');
+
+        return true;
+      }
+
+      protected override accepted(): unknown {
+        throw new Error('database down');
+      }
+    }
+
+    const { url, grant } = await start({ route: Throwing });
+
+    for (const where of ['allow', 'accepted'] as const) {
+      Throwing.where = where;
+
+      const failed = await post(`${url}/uploads/document/${await grant()}`, octet(PDF.length), PDF);
+
+      expect(failed).toMatchObject({
+        status: 500,
+        headers: { connection: 'close' },
+        body: { error: { code: 'internal' } },
+      });
+    }
+  });
 });
