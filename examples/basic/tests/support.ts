@@ -4,7 +4,12 @@
 import 'reflect-metadata';
 
 import { createHash, randomUUID } from 'node:crypto';
-import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import {
+  request as httpRequest,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -54,9 +59,20 @@ export async function bootApp(options: BootOptions = {}) {
   const app = moduleRef.createNestApplication({ logger: false });
 
   configureApp(app);
+
+  // Mounted right after configureApp and before init, which is where Nest adds
+  // its body parsers: every request recorded here got past csrfGate and would
+  // reach the parsers. The CSRF test asserts a forged request never shows up.
+  const pastGate: IncomingHttpHeaders[] = [];
+
+  app.use((req: IncomingMessage, _res: ServerResponse, next: () => void) => {
+    pastGate.push(req.headers);
+    next();
+  });
+
   await app.init();
 
-  return { app, config, store };
+  return { app, config, store, pastGate };
 }
 
 type Method = 'GET' | 'POST';
