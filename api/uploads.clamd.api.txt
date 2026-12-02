@@ -1,0 +1,45 @@
+# @noctcore/uploads /clamd
+
+## runtime exports
+CLAMD_CHUNK_BYTES
+clamd
+clamdInstream
+clamdPing
+parseClamdReply
+
+## declarations
+clamd [function]: (options: ClamdOptions) => ClamdScanner
+CLAMD_CHUNK_BYTES [const]: number
+ClamdConnectionOptions [interface]
+    readonly connect?: (target: ClamdTarget) => Socket
+    readonly connectTimeoutMs: number
+    readonly idleTimeoutMs: number
+    readonly maxStreamBytes: number
+    readonly signal?: AbortSignal
+clamdInstream [function]: (target: ClamdTarget, source: Readable, options: ClamdConnectionOptions) => Promise<ScanVerdict>
+ClamdOptions [interface]
+    readonly connect?: ClamdConnectionOptions['connect']
+    readonly connectTimeoutMs?: number
+    readonly host: string
+    readonly idleTimeoutMs?: number
+    readonly port: number
+    readonly streamMaxBytes: number
+clamdPing [function]: (target: ClamdTarget, options: ClamdConnectionOptions) => Promise<boolean>
+ClamdScanner [interface]
+    ping(): Promise<boolean>
+    readonly streamMaxBytes: number
+    scan(source: Readable, options: ScanOptions): Promise<ScanVerdict>
+ClamdTarget [interface]
+    readonly host: string
+    readonly port: number
+parseClamdReply [function]: (reply: string) => ScanVerdict
+
+## types reached through the exports (not exported by name)
+Scanner [interface]
+    readonly streamMaxBytes: number
+    scan(source: Readable, options: ScanOptions): Promise<ScanVerdict>
+ScanOptions [interface]
+    readonly maxBytes: number
+    readonly signal?: AbortSignal
+ScanUnavailableReason [type] = 'connect_failed' | 'timeout' | 'connection_closed' | 'too_large' | 'scanner_error' | 'unexpected_reply' | 'source_error' | 'source_stalled' | 'aborted'
+ScanVerdict [type] = { readonly kind: 'clean'; } | { readonly kind: 'infected'; readonly signature: string; } | { readonly kind: 'unavailable'; readonly reason: ScanUnavailableReason; }

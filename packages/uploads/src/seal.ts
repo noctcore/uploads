@@ -1,0 +1,262 @@
+/**
+ * The seal: copy the staged bytes to a server-minted key, then check THAT copy.
+ *
+ * The attack it exists for is a time-of-check to time-of-use swap. A presigned
+ * grant stays usable until it expires, so the bytes under a staging key can
+ * change at any moment, half-way through a check included. The checks
+ * therefore run on a sealed copy that no presigned URL names: HeadObject on
+ * the staging key, a ranged sniff pinned to its ETag (to choose the
+ * extension), CopyObject with `CopySourceIfMatch`, then on the sealed key a
+ * head, a second pinned sniff and the full malware scan, every read pinned to
+ * the sealed ETag. That holds on a store that refuses unsigned writes; boot
+ * refuses any other store in production.
+ *
+ * Every refusal deletes what it made and the staging object. A delete that
+ * fails is reported as `cleanup.failed` and never turns a refusal into an
+ * acceptance; the sweeps find the object later.
+ */
+import { pipeline } from 'node:stream';
+
+import type { GrantRecord } from './grant-token';
+import { sealedKey } from './keys';
+import { sniffedEntry, type Policy, type TypeEntry } from './policy';
+import type { AuditHook } from './ports/audit';
+import type { ObjectStore } from './ports/object-store';
+import type { Scanner } from './ports/scanner';
+import { looksActive, sniff, SNIFF_BYTES } from './sniff';
+import { ExactLengthGuard, LengthMismatchError } from './stream-guard';
+
+/** Why a commit was refused. The same set reaches the client; the detail goes only to the audit hook. */
+export type CommitRefusal =
+  /** The grant is unknown, expired, spent, another principal's, or its session epoch moved. */
+  | 'expired'
+  /** Nothing was uploaded under the grant. */
+  | 'missing'
+  /** The stored size is not the declared size. */
+  | 'size'
+  /** The bytes are a type the policy does not admit, or a type a browser would execute. */
+  | 'type'
+  /** The bytes do not start like any sniffed type the policy admits. */
+  | 'signature'
+  /** The object changed while it was being checked. */
+  | 'changed'
+  | 'infected'
+  /** The scanner could not judge the file (fail closed). */
+  | 'scan_unavailable';
+
+export interface Accepted {
+  readonly ok: true;
+  readonly key: string;
+  readonly size: number;
+  readonly type: string;
+  /** The sha256 of the sealed bytes in hex, when they were read in full (the scan, or a proxied upload). */
+  readonly sha256: string | null;
+}
+
+export interface Refused<Reason extends string = CommitRefusal> {
+  readonly ok: false;
+  readonly reason: Reason;
+}
+
+export type CommitResult = Accepted | Refused;
+
+export interface SealDeps {
+  readonly store: ObjectStore;
+  readonly scanner: Scanner | null;
+  readonly audit: AuditHook;
+}
+
+interface Refusal {
+  readonly reason: CommitRefusal;
+  readonly detail: string;
+}
+
+type Judged = { readonly entry: TypeEntry } | Refusal;
+
+/**
+ * Decide what the leading bytes are under this policy. A sniffed declared type
+ * must match a signature the policy admits as sniffed (the sniffed type wins
+ * over the declared one); an unsniffable declared type is kept as declared,
+ * unless the bytes start like HTML or SVG.
+ */
+export function judgeBytes(policy: Policy, declaredType: string, leading: Uint8Array): Judged {
+  const declared = policy.types.get(declaredType);
+
+  if (declared === undefined)
+    return { reason: 'type', detail: `declared ${declaredType} is not admitted` };
+
+  if (declared.rule === 'unsniffable') {
+    if (policy.allowActiveContent === null && looksActive(leading)) {
+      return { reason: 'type', detail: 'bytes start like HTML or SVG' };
+    }
+
+    return { entry: declared };
+  }
+
+  const found = sniff(leading);
+
+  if (found === null) return { reason: 'signature', detail: 'bytes match no signature' };
+
+  const entry = sniffedEntry(policy, found);
+
+  return entry === null
+    ? { reason: 'type', detail: `bytes are ${found}, not admitted` }
+    : { entry };
+}
+
+async function deleteQuietly(deps: SealDeps, key: string): Promise<void> {
+  try {
+    await deps.store.delete(key);
+  } catch (error) {
+    await deps.audit.record({
+      type: 'cleanup.failed',
+      key,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+interface ScanOutcome {
+  readonly refusal: Refusal | null;
+  readonly sha256: string | null;
+}
+
+async function scanSealed(
+  deps: SealDeps,
+  policy: Policy,
+  key: string,
+  etag: string,
+  size: number,
+): Promise<ScanOutcome> {
+  const scanner = deps.scanner;
+
+  if (policy.scan !== 'required' || scanner === null) return { refusal: null, sha256: null };
+
+  const body = await deps.store.open(key, etag);
+
+  if (body === 'changed')
+    return {
+      refusal: { reason: 'changed', detail: 'sealed copy moved before the scan' },
+      sha256: null,
+    };
+
+  const guard = new ExactLengthGuard(size);
+  let streamError: unknown = null;
+
+  const guarded = pipeline(body, guard, (error) => {
+    streamError = error ?? null;
+  });
+
+  const verdict = await scanner.scan(guarded, { maxBytes: policy.maxBytes });
+
+  guard.destroy();
+  body.destroy();
+
+  if (streamError instanceof LengthMismatchError) {
+    return {
+      refusal: { reason: 'changed', detail: 'sealed copy length moved during the scan' },
+      sha256: null,
+    };
+  }
+
+  if (verdict.kind === 'infected')
+    return { refusal: { reason: 'infected', detail: verdict.signature }, sha256: null };
+  if (verdict.kind === 'unavailable')
+    return { refusal: { reason: 'scan_unavailable', detail: verdict.reason }, sha256: null };
+  if (guard.bytesSeen !== size)
+    return {
+      refusal: { reason: 'changed', detail: 'scanner did not read the whole copy' },
+      sha256: null,
+    };
+
+  return { refusal: null, sha256: guard.digest() };
+}
+
+async function checkSealed(
+  deps: SealDeps,
+  policy: Policy,
+  key: string,
+  size: number,
+  expected: TypeEntry,
+): Promise<Refusal | ScanOutcome> {
+  const head = await deps.store.head(key);
+
+  if (head === null || head.etag === null)
+    return { reason: 'changed', detail: 'sealed copy missing or without an etag' };
+  if (head.size !== size) return { reason: 'size', detail: `sealed copy is ${head.size} bytes` };
+
+  const leading = await deps.store.readRange(key, SNIFF_BYTES, head.etag);
+
+  if (leading === 'changed')
+    return { reason: 'changed', detail: 'sealed copy moved before the sniff' };
+
+  const judged = judgeBytes(policy, expected.type, leading);
+
+  if ('reason' in judged) return judged;
+  if (judged.entry.type !== expected.type)
+    return { reason: 'changed', detail: 'sealed copy sniffs as another type' };
+
+  return scanSealed(deps, policy, key, head.etag, size);
+}
+
+/**
+ * Seal and check the staged object of a spent grant. The staging object is
+ * deleted whatever the outcome; the sealed copy is deleted on any refusal.
+ * Returns the accepted record or the refusal with its internal detail.
+ */
+export async function sealStaged(
+  deps: SealDeps,
+  policy: Policy,
+  record: GrantRecord,
+  knownSha256: string | null,
+): Promise<(Accepted & { readonly detail?: undefined }) | (Refused & { readonly detail: string })> {
+  const refuse = async (reason: CommitRefusal, detail: string, ...keys: string[]) => {
+    for (const key of keys) await deleteQuietly(deps, key);
+
+    return { ok: false as const, reason, detail };
+  };
+
+  const staging = record.stagingKey;
+  const head = await deps.store.head(staging);
+
+  if (head === null) return refuse('missing', 'no object under the staging key');
+  if (head.size !== record.size)
+    return refuse('size', `staged ${head.size} bytes, declared ${record.size}`, staging);
+  if (head.etag === null) return refuse('changed', 'staged object has no etag to pin', staging);
+
+  const leading = await deps.store.readRange(staging, SNIFF_BYTES, head.etag);
+
+  if (leading === 'changed')
+    return refuse('changed', 'staged object moved before the sniff', staging);
+
+  const judged = judgeBytes(policy, record.type, leading);
+
+  if ('reason' in judged) return refuse(judged.reason, judged.detail, staging);
+
+  const key = sealedKey(policy, record.scope, judged.entry.ext);
+
+  const copied = await deps.store.copy(staging, key, {
+    ifMatch: head.etag,
+    contentType: judged.entry.type,
+  });
+
+  // The staging object has served its purpose whatever the outcome.
+  await deleteQuietly(deps, staging);
+
+  if (copied === 'changed') return refuse('changed', 'staged object moved before the copy', key);
+  if (copied.etag !== head.etag)
+    return refuse('changed', 'copy carries another etag than the checked object', key);
+
+  const checked = await checkSealed(deps, policy, key, record.size, judged.entry);
+
+  if ('reason' in checked) return refuse(checked.reason, checked.detail, key);
+  if (checked.refusal !== null) return refuse(checked.refusal.reason, checked.refusal.detail, key);
+
+  return {
+    ok: true,
+    key,
+    size: record.size,
+    type: judged.entry.type,
+    sha256: checked.sha256 ?? knownSha256,
+  };
+}

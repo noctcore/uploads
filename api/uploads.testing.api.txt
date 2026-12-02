@@ -1,0 +1,131 @@
+# @noctcore/uploads /testing
+
+## runtime exports
+bumpableFence
+grantStoreConformance
+manualClock
+objectStoreConformance
+recordingAudit
+runConformance
+scriptedScanner
+sleep
+times
+uniqueId
+
+## declarations
+bumpableFence [function]: () => BumpableFence
+BumpableFence [interface]
+    bump(principalId: string): void
+    read(principalId: string): Promise<number>
+ConformanceCase [interface]
+    readonly name: string
+    run(): Promise<void>
+grantStoreConformance [function]: (store: GrantStore, context?: GrantStoreConformanceContext) => ConformanceCase[]
+GrantStoreConformanceContext [interface]
+    readonly advanceTime?: (ms: number) => Promise<void>
+manualClock [function]: (start?: number) => ManualClock
+ManualClock [interface]
+    advance(ms: number): void
+    now(): number
+    set(ms: number): void
+objectStoreConformance [function]: typeof objectStoreConformance
+ObjectStoreConformanceContext [interface]
+    readonly advanceTime?: (ms: number) => Promise<void>
+    readonly fetchDownload?: (url: string) => Promise<{ readonly status: number; readonly headers: Readonly<Record<string, string>>; }>
+    readonly prefix?: string
+    readonly send?: (upload: PresignedUpload, input: PresignedSendInput) => Promise<{ readonly status: number; }>
+    readonly sendUnsigned?: (key: string, body: Uint8Array) => Promise<{ readonly status: number; }>
+PresignedSendInput [interface]
+    readonly body: Uint8Array
+    readonly fields?: Readonly<Record<string, string>>
+    readonly headers?: Readonly<Record<string, string>>
+recordingAudit [function]: () => RecordingAudit
+RecordingAudit [interface]
+    ofType<T extends UploadsEvent['type']>(type: T): Extract<UploadsEvent, { type: T; }>[]
+    readonly events: UploadsEvent[]
+    record(event: UploadsEvent): void | Promise<void>
+runConformance [function]: (title: string, cases: readonly ConformanceCase[], api: TestApi, timeout?: number) => void
+scriptedScanner [function]: (streamMaxBytes?: number) => ScriptedScanner
+ScriptedScanner [interface]
+    readonly scanned: Uint8Array[]
+    readonly streamMaxBytes: number
+    scan(source: Readable, options: ScanOptions): Promise<ScanVerdict>
+    setVerdict(verdict: ScanVerdict | ((bytes: Uint8Array) => ScanVerdict)): void
+sleep [const]: (ms: number) => Promise<void>
+TestApi [interface]
+    describe(name: string, body: () => void): void
+    it(name: string, body: () => Promise<void>, timeout?: number): void
+times [function]: <T>(count: number, fn: (index: number) => Promise<T>) => Promise<T[]>
+uniqueId [function]: (prefix: string) => string
+
+## types reached through the exports (not exported by name)
+AuditHook [interface]
+    record(event: UploadsEvent): void | Promise<void>
+BucketReport [interface]
+    readonly publicAccess: 'private' | 'public' | 'unreadable'
+    readonly stageExpiration: 'present' | 'absent' | 'unreadable'
+Clock [interface]
+    now(): number
+CopyOptions [interface]
+    readonly contentType: string
+    readonly ifMatch: string
+DownloadPins [interface]
+    readonly contentDisposition: string
+    readonly contentType: string
+    readonly expiresInSeconds: number
+EpochFence [interface]
+    read(principalId: string): Promise<number>
+GrantStore [interface]
+    create(id: string, record: string, ttlMs: number): Promise<boolean>
+    readonly scope: 'shared' | 'process'
+    take(id: string): Promise<string | null>
+ListedObject [interface]
+    readonly key: string
+    readonly lastModified: Date | null
+    readonly size: number
+Listing [interface]
+    readonly objects: readonly ListedObject[]
+    readonly truncated: boolean
+ObjectHead [interface]
+    readonly contentType: string
+    readonly etag: string | null
+    readonly lastModified: Date | null
+    readonly size: number
+ObjectStore [interface]
+    copy(from: string, to: string, options: CopyOptions): Promise<{ readonly etag: string; } | 'changed'>
+    delete(key: string): Promise<void>
+    deletePrefix(prefix: string): Promise<number>
+    downloadUrl(key: string, pins: DownloadPins): Promise<string>
+    head(key: string): Promise<ObjectHead | null>
+    inspect(stagePrefix: string): Promise<BucketReport>
+    list(prefix: string, limit: number): Promise<Listing>
+    open(key: string, ifMatch: string): Promise<Readable | 'changed'>
+    presign(request: PresignRequest): Promise<PresignedUpload>
+    putStream(key: string, body: Readable, options: PutOptions): Promise<{ readonly etag: string; }>
+    readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
+    readonly capabilities: StoreCapabilities
+PresignedUpload [type] = { readonly kind: 'post'; readonly url: string; /** Form fields to send before the file field, in order. */ readonly fields: Readonly<Record<string, string>>; } | { readonly kind: 'put'; readonly url: string; /** Headers the client must send exactly; they are part of the signature. */ readonly headers: Readonly<Record<string, string>>; }
+PresignRequest [interface]
+    readonly contentType: string
+    readonly expiresInSeconds: number
+    readonly key: string
+    readonly md5: string | null
+    readonly size: number
+PutOptions [interface]
+    readonly contentType: string
+    readonly length: number
+Scanner [interface]
+    readonly streamMaxBytes: number
+    scan(source: Readable, options: ScanOptions): Promise<ScanVerdict>
+ScanOptions [interface]
+    readonly maxBytes: number
+    readonly signal?: AbortSignal
+ScanUnavailableReason [type] = 'connect_failed' | 'timeout' | 'connection_closed' | 'too_large' | 'scanner_error' | 'unexpected_reply' | 'source_error' | 'source_stalled' | 'aborted'
+ScanVerdict [type] = { readonly kind: 'clean'; } | { readonly kind: 'infected'; readonly signature: string; } | { readonly kind: 'unavailable'; readonly reason: ScanUnavailableReason; }
+StoreCapabilities [interface]
+    readonly conditionalCopy: boolean
+    readonly developmentOnly: boolean
+    readonly enforcesSignatures: boolean
+    readonly maxObjectBytes: number
+    readonly presign: 'post-policy' | 'signed-put' | 'none'
+UploadsEvent [type] = { readonly type: 'grant.issued'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly shape: 'proxied' | 'presigned'; readonly size: number; readonly contentType: string; readonly expiresAt: number; } | { readonly type: 'intent.refused'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly reason: string; } | { readonly type: 'upload.committed'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly key: string; readonly size: number; readonly contentType: string; } | { readonly type: 'upload.refused'; readonly policy: string; /** Null when the grant could not be read (unknown, expired or spent). */ readonly principalId: string | null; readonly scope: string | null; /** The public reason the caller sees. */ readonly reason: string; /** The internal cause (a scanner signature, which fence moved); never shown to the client. */ readonly detail: string; } | { /** A refused or spent object could not be deleted; the sweeps will find it. */ readonly type: 'cleanup.failed'; readonly key: string; readonly error: string; } | { /** An operator assertion the package could not check itself, named at boot. */ readonly type: 'config.asserted'; readonly setting: string; readonly reason: string; }

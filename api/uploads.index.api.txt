@@ -12,11 +12,501 @@
       "default": "./dist/index.cjs"
     }
   },
+  "./clamd": {
+    "import": {
+      "types": "./dist/clamd.d.ts",
+      "default": "./dist/clamd.js"
+    },
+    "require": {
+      "types": "./dist/clamd.d.cts",
+      "default": "./dist/clamd.cjs"
+    }
+  },
+  "./testing": {
+    "import": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "require": {
+      "types": "./dist/testing.d.cts",
+      "default": "./dist/testing.cjs"
+    }
+  },
   "./package.json": "./package.json"
 }
 
 ## runtime exports
+DEFAULT_DOWNLOAD_TTL
+DEFAULT_GRANT_TTL
+ExactLengthGuard
+LengthMismatchError
+LocalDiskStore
+MAX_DOWNLOAD_TTL
+MAX_GRANT_TTL
+MemoryGrantStore
+MemoryObjectStore
+PROXIED_GRANT_TTL
+SNIFFABLE_TYPES
+SNIFF_BYTES
+STAGE_PREFIX
+UploadsConfigError
+UploadsUsageError
+contentDisposition
+createUploads
+definePolicy
+displayName
+downloadHeaders
+hours
+kib
+localDiskStore
+memoryGrantStore
+memoryObjectStore
+mib
+minutes
+parseKey
+seconds
+silentAudit
+sniff
+systemClock
+unsniffable
 
 ## declarations
+Accepted [interface]
+    readonly key: string
+    readonly ok: true
+    readonly sha256: string | null
+    readonly size: number
+    readonly type: string
+AuditHook [interface]
+    record(event: UploadsEvent): void | Promise<void>
+BucketReport [interface]
+    readonly publicAccess: 'private' | 'public' | 'unreadable'
+    readonly stageExpiration: 'present' | 'absent' | 'unreadable'
+ClaimIndex [interface]
+    claimed(keys: readonly string[]): Promise<ReadonlySet<string>>
+Clock [interface]
+    now(): number
+CommitInput [interface]
+    readonly grant: string
+    readonly principalId: string
+CommitRefusal [type] = 'expired' /** Nothing was uploaded under the grant. */ | 'missing' /** The stored size is not the declared size. */ | 'size' /** The bytes are a type the policy does not admit, or a type a browser would execute. */ | 'type' /** The bytes do not start like any sniffed type the policy admits. */ | 'signature' /** The object changed while it was being checked. */ | 'changed' | 'infected' /** The scanner could not judge the file (fail closed). */ | 'scan_unavailable'
+CommitResult [type] = Accepted | Refused
+contentDisposition [function]: (disposition: "inline" | "attachment", name?: string) => string
+CopyOptions [interface]
+    readonly contentType: string
+    readonly ifMatch: string
+createUploads [function]: (config: UploadsConfig) => Promise<Uploads>
+DEFAULT_DOWNLOAD_TTL [const]: number
+DEFAULT_GRANT_TTL [const]: number
+definePolicy [function]: (name: string, options: PolicyOptions) => Policy
+displayName [function]: (raw: unknown, fallback?: string) => string
+downloadHeaders [function]: (contentType: string, disposition: string, size: number) => Record<string, string>
+DownloadOptions [interface]
+    readonly disposition?: 'inline' | 'attachment'
+    readonly filename?: string
+    readonly ttl?: number
+DownloadPins [interface]
+    readonly contentDisposition: string
+    readonly contentType: string
+    readonly expiresInSeconds: number
+Environment [type] = 'production' | 'development' | 'test'
+EpochFence [interface]
+    read(principalId: string): Promise<number>
+ExactLengthGuard [class]
+    (new) (declared: number): ExactLengthGuard
+    [EventEmitter.captureRejectionSymbol]?<K>(error: Error, event: Key<K, T>, ...args: Args<K, T>): void
+    [Symbol.asyncDispose](): Promise<void>
+    [Symbol.asyncIterator](): NodeJS.AsyncIterator<any>
+    _construct?(callback: (error?: Error | null) => void): void
+    _destroy(error: Error | null, callback: (error?: Error | null) => void): void
+    _final(callback: (error?: Error | null) => void): void
+    _flush(callback: TransformCallback): void
+    _read(size: number): void
+    _transform(chunk: Buffer | string, _encoding: BufferEncoding, callback: TransformCallback): void
+    _write(chunk: any, encoding: BufferEncoding, callback: (error?: Error | null) => void): void
+    _writev?( chunks: Array<{ chunk: any; encoding: BufferEncoding; }>, callback: (error?: Error | null) => void, ): void
+    addListener(event: "close", listener: () => void): this
+    allowHalfOpen: boolean
+    asIndexedPairs(options?: Pick<ArrayOptions, "signal">): Readable
+    bytesSeen: number
+    compose<T extends NodeJS.ReadableStream>( stream: T | ComposeFnParam | Iterable<T> | AsyncIterable<T>, options?: { signal: AbortSignal }, ): T
+    cork(): void
+    destroy(error?: Error): this
+    destroyed: boolean
+    digest(): string
+    drop(limit: number, options?: Pick<ArrayOptions, "signal">): Readable
+    emit(event: "close"): boolean
+    end(cb?: () => void): this
+    eventNames(): Array<(string | symbol) & Key2<unknown, T>>
+    every( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => boolean | Promise<boolean>, options?: ArrayOptions, ): Promise<boolean>
+    filter( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => boolean | Promise<boolean>, options?: ArrayOptions, ): Readable
+    find<T>( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => data is T, options?: ArrayOptions, ): Promise<T | undefined>
+    flatMap(fn: (data: any, options?: Pick<ArrayOptions, "signal">) => any, options?: ArrayOptions): Readable
+    forEach( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => void | Promise<void>, options?: ArrayOptions, ): Promise<void>
+    getMaxListeners(): number
+    isPaused(): boolean
+    iterator(options?: { destroyOnReturn?: boolean }): NodeJS.AsyncIterator<any>
+    listenerCount<K>(eventName: Key<K, T>, listener?: Listener2<K, T>): number
+    listeners<K>(eventName: Key<K, T>): Array<Listener2<K, T>>
+    map(fn: (data: any, options?: Pick<ArrayOptions, "signal">) => any, options?: ArrayOptions): Readable
+    off<K>(eventName: Key<K, T>, listener: Listener1<K, T>): this
+    on(event: "close", listener: () => void): this
+    once(event: "close", listener: () => void): this
+    pause(): this
+    pipe<T extends NodeJS.WritableStream>( destination: T, options?: { end?: boolean | undefined; }, ): T
+    prependListener(event: "close", listener: () => void): this
+    prependOnceListener(event: "close", listener: () => void): this
+    private readonly declared
+    private readonly hash
+    private seen
+    push(chunk: any, encoding?: BufferEncoding): boolean
+    rawListeners<K>(eventName: Key<K, T>): Array<Listener2<K, T>>
+    read(size?: number): any
+    readable: boolean
+    readonly closed: boolean
+    readonly errored: Error | null
+    readonly readableAborted: boolean
+    readonly readableDidRead: boolean
+    readonly readableEncoding: BufferEncoding | null
+    readonly readableEnded: boolean
+    readonly readableFlowing: boolean | null
+    readonly readableHighWaterMark: number
+    readonly readableLength: number
+    readonly readableObjectMode: boolean
+    readonly writable: boolean
+    readonly writableAborted: boolean
+    readonly writableCorked: number
+    readonly writableEnded: boolean
+    readonly writableFinished: boolean
+    readonly writableHighWaterMark: number
+    readonly writableLength: number
+    readonly writableNeedDrain: boolean
+    readonly writableObjectMode: boolean
+    reduce<T = any>( fn: (previous: any, data: any, options?: Pick<ArrayOptions, "signal">) => T, initial?: undefined, options?: Pick<ArrayOptions, "signal">, ): Promise<T>
+    removeAllListeners(eventName?: Key<unknown, T>): this
+    removeListener(event: "close", listener: () => void): this
+    resume(): this
+    setDefaultEncoding(encoding: BufferEncoding): this
+    setEncoding(encoding: BufferEncoding): this
+    setMaxListeners(n: number): this
+    some( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => boolean | Promise<boolean>, options?: ArrayOptions, ): Promise<boolean>
+    take(limit: number, options?: Pick<ArrayOptions, "signal">): Readable
+    toArray(options?: Pick<ArrayOptions, "signal">): Promise<any[]>
+    uncork(): void
+    unpipe(destination?: NodeJS.WritableStream): this
+    unshift(chunk: any, encoding?: BufferEncoding): void
+    wrap(stream: NodeJS.ReadableStream): this
+    write(chunk: any, callback?: (error: Error | null | undefined) => void): boolean
+    static Duplex: typeof Duplex
+    static EventEmitter: typeof import("events")
+    static EventEmitterAsyncResource: typeof EventEmitterAsyncResource
+    static PassThrough: typeof PassThrough
+    static Readable: typeof Readable
+    static Stream: typeof import("stream")
+    static Transform: typeof Transform
+    static Writable: typeof Writable
+    static addAbortSignal: <T extends import("stream")>(signal: AbortSignal, stream: T) => T
+    static duplexPair: (options?: DuplexOptions) => [Duplex, Duplex]
+    static finished: typeof finished
+    static getDefaultHighWaterMark: (objectMode: boolean) => number
+    static isErrored: (stream: Readable | Writable | NodeJS.ReadableStream | NodeJS.WritableStream) => boolean
+    static isReadable: (stream: Readable | NodeJS.ReadableStream) => boolean | null
+    static isWritable: (stream: Writable | NodeJS.WritableStream) => boolean | null
+    static pipeline: typeof pipeline
+    static promises: typeof import("node:stream/promises")
+    static setDefaultHighWaterMark: (objectMode: boolean, value: number) => void
+    static static addAbortListener(signal: AbortSignal, resource: (event: Event) => void): Disposable
+    static static captureRejections: boolean
+    static static defaultMaxListeners: number
+    static static from( src: | Stream | NodeBlob | ArrayBuffer | string | Iterable<any> | AsyncIterable<any> | AsyncGeneratorFunction | Promise<any> | Object, ): Duplex
+    static static fromWeb( duplexStream: { readable: streamWeb.ReadableStream; writable: streamWeb.WritableStream; }, options?: Pick< DuplexOptions, "allowHalfOpen" | "decodeStrings" | "encoding" | "highWaterMark" | "objectMode" | "signal" >, ): Duplex
+    static static getEventListeners(emitter: EventTarget | NodeJS.EventEmitter, name: string | symbol): Function[]
+    static static getMaxListeners(emitter: EventTarget | NodeJS.EventEmitter): number
+    static static listenerCount(emitter: NodeJS.EventEmitter, eventName: string | symbol): number
+    static static on( emitter: NodeJS.EventEmitter, eventName: string | symbol, options?: StaticEventEmitterIteratorOptions, ): NodeJS.AsyncIterator<any[]>
+    static static once( emitter: NodeJS.EventEmitter, eventName: string | symbol, options?: StaticEventEmitterOptions, ): Promise<any[]>
+    static static readonly captureRejectionSymbol: unique symbol
+    static static readonly errorMonitor: unique symbol
+    static static setMaxListeners(n?: number, ...eventTargets: Array<EventTarget | NodeJS.EventEmitter>): void
+    static static toWeb(streamDuplex: Duplex): { readable: streamWeb.ReadableStream; writable: streamWeb.WritableStream; }
+GrantStore [interface]
+    create(id: string, record: string, ttlMs: number): Promise<boolean>
+    readonly scope: 'shared' | 'process'
+    take(id: string): Promise<string | null>
+hours [const]: (n: number) => number
+IntentInput [interface]
+    readonly md5?: string
+    readonly principalId: string
+    readonly scope: string
+    readonly shape?: UploadShape
+    readonly size: number
+    readonly type: string
+IntentRefusal [type] = 'size' | 'type' | 'md5'
+IntentResult [type] = { readonly ok: true; /** The single-use secret. Hand it to the client; it is never stored in clear. */ readonly grant: string; readonly expiresAt: number; readonly upload: PresignedUpload | ProxiedUpload; } | Refused<IntentRefusal>
+kib [const]: (n: number) => number
+LengthMismatchError [class]
+    (new) (direction: "long" | "short", declared: number, seen: number): LengthMismatchError
+    cause?: unknown
+    message: string
+    readonly declared: number
+    readonly direction: 'long' | 'short'
+    readonly name = "LengthMismatchError"
+    readonly seen: number
+    stack?: string
+    static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+    static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+    static stackTraceLimit: number
+ListedObject [interface]
+    readonly key: string
+    readonly lastModified: Date | null
+    readonly size: number
+Listing [interface]
+    readonly objects: readonly ListedObject[]
+    readonly truncated: boolean
+LocalDiskStore [class]
+    (new) (options: LocalDiskStoreOptions): LocalDiskStore
+    copy(from: string, to: string, options: CopyOptions): Promise<{ etag: string; } | 'changed'>
+    delete(key: string): Promise<void>
+    deletePrefix(prefix: string): Promise<number>
+    downloadUrl(): Promise<never>
+    head(key: string): Promise<ObjectHead | null>
+    inspect(): Promise<BucketReport>
+    list(prefix: string, limit: number): Promise<Listing>
+    open(key: string, ifMatch: string): Promise<Readable | 'changed'>
+    presign(): Promise<never>
+    private base
+    private openObject
+    private pathOf
+    private readonly root
+    private realRoot
+    private walk
+    private writeTemp
+    putStream(key: string, body: Readable, options: PutOptions): Promise<{ etag: string; }>
+    readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
+    readonly capabilities: StoreCapabilities
+localDiskStore [function]: (options: LocalDiskStoreOptions) => LocalDiskStore
+LocalDiskStoreOptions [interface]
+    readonly maxObjectBytes?: number
+    readonly root: string
+MAX_DOWNLOAD_TTL [const]: number
+MAX_GRANT_TTL [const]: number
+MemoryGrantStore [class]
+    (new) (clock?: Clock): MemoryGrantStore
+    create(id: string, record: string, ttlMs: number): Promise<boolean>
+    private readonly clock
+    private readonly entries
+    readonly scope: "process"
+    size: number
+    take(id: string): Promise<string | null>
+memoryGrantStore [function]: (clock?: Clock) => MemoryGrantStore
+MemoryObjectStore [class]
+    (new) (options?: MemoryObjectStoreOptions): MemoryObjectStore
+    age(key: string, lastModified: Date): void
+    copy(from: string, to: string, options: CopyOptions): Promise<{ etag: string; } | 'changed'>
+    delete(key: string): Promise<void>
+    deletePrefix(prefix: string): Promise<number>
+    downloadUrl(key: string, pins: DownloadPins): Promise<string>
+    head(key: string): Promise<ObjectHead | null>
+    inspect(): Promise<BucketReport>
+    keys(): string[]
+    list(prefix: string, limit: number): Promise<Listing>
+    open(key: string, ifMatch: string): Promise<Readable | 'changed'>
+    presign(request: PresignRequest): Promise<PresignedUpload>
+    private readonly bucket
+    private readonly clock
+    private readonly objects
+    private readonly pending
+    putStream(key: string, body: Readable, options: PutOptions): Promise<{ etag: string; }>
+    readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
+    readonly capabilities: StoreCapabilities
+    readonly rangeReads: number[]
+    send(upload: PresignedUpload, sent: PresignedSend): Promise<{ status: number; }>
+    write(key: string, bytes: Uint8Array, contentType?: string): string
+memoryObjectStore [function]: (options?: MemoryObjectStoreOptions) => MemoryObjectStore
+MemoryObjectStoreOptions [interface]
+    readonly bucket?: BucketReport
+    readonly clock?: Clock
+    readonly maxObjectBytes?: number
+    readonly presign?: StoreCapabilities['presign']
+mib [const]: (n: number) => number
+minutes [const]: (n: number) => number
+ObjectHead [interface]
+    readonly contentType: string
+    readonly etag: string | null
+    readonly lastModified: Date | null
+    readonly size: number
+ObjectStore [interface]
+    copy(from: string, to: string, options: CopyOptions): Promise<{ readonly etag: string; } | 'changed'>
+    delete(key: string): Promise<void>
+    deletePrefix(prefix: string): Promise<number>
+    downloadUrl(key: string, pins: DownloadPins): Promise<string>
+    head(key: string): Promise<ObjectHead | null>
+    inspect(stagePrefix: string): Promise<BucketReport>
+    list(prefix: string, limit: number): Promise<Listing>
+    open(key: string, ifMatch: string): Promise<Readable | 'changed'>
+    presign(request: PresignRequest): Promise<PresignedUpload>
+    putStream(key: string, body: Readable, options: PutOptions): Promise<{ readonly etag: string; }>
+    readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
+    readonly capabilities: StoreCapabilities
+OrphanOptions [interface]
+    readonly ageFloor?: number
+    readonly deleteCapPerScope?: number
+    readonly restoreMarker?: () => Promise<number | null>
+    readonly scanCap?: number
+ParsedKey [interface]
+    ownedBy(scope: string): ParsedKey | null
+    readonly ext: string
+    readonly key: string
+    readonly scope: string
+    readonly type: string
+parseKey [function]: (policy: Policy, input: unknown) => ParsedKey | null
+Policy [interface]
+    readonly allowActiveContent: string | null
+    readonly disposition: 'inline' | 'attachment'
+    readonly downloadTtl: number
+    readonly grantTtl: number
+    readonly maxBytes: number
+    readonly name: string
+    readonly prefix: string
+    readonly scan: 'required' | { readonly off: string; }
+    readonly shapes: readonly UploadShape[]
+    readonly types: ReadonlyMap<string, TypeEntry>
+PolicyOptions [interface]
+    readonly allowActiveContent?: string
+    readonly grantTtl?: number
+    readonly maxBytes: number
+    readonly prefix: string
+    readonly scan: 'required' | { readonly off: string; }
+    readonly serve?: { /** `inline` only when every type is a sniffed image. Default `attachment`. */ readonly disposition?: 'inline' | 'attachment'; /** Download URL lifetime in ms, at most 1 hour. Default 5 minutes. */ readonly downloadTtl?: number; }
+    readonly shapes: readonly UploadShape[]
+    readonly types: Readonly<Record<string, TypeRule>>
+PresignedSend [interface]
+    readonly body: Uint8Array
+    readonly fields?: Readonly<Record<string, string>>
+    readonly headers?: Readonly<Record<string, string>>
+PresignedUpload [type] = { readonly kind: 'post'; readonly url: string; /** Form fields to send before the file field, in order. */ readonly fields: Readonly<Record<string, string>>; } | { readonly kind: 'put'; readonly url: string; /** Headers the client must send exactly; they are part of the signature. */ readonly headers: Readonly<Record<string, string>>; }
+PresignRequest [interface]
+    readonly contentType: string
+    readonly expiresInSeconds: number
+    readonly key: string
+    readonly md5: string | null
+    readonly size: number
+PROXIED_GRANT_TTL [const]: number
+ProxiedDownload [interface]
+    readonly body: Readable
+    readonly headers: Readonly<Record<string, string>>
+ProxiedUpload [type] = { readonly kind: 'proxied'; readonly method: 'POST'; /** Headers the client must send with the raw body. */ readonly headers: Readonly<Record<string, string>>; }
+PutOptions [interface]
+    readonly contentType: string
+    readonly length: number
+ReceiveInput [interface]
+    readonly body: Readable
+    readonly contentLength: string | number | undefined
+    readonly contentType: string | undefined
+    readonly grant: string
+    readonly transferEncoding?: string | undefined
+ReceiveRefusal [type] = CommitRefusal | 'media_type' | 'length'
+ReceiveResult [type] = CommitResult | Refused<ReceiveRefusal>
+ReconcileResult [interface]
+    readonly armed: boolean
+    readonly capped: number
+    readonly claimed: number
+    readonly deleted: number
+    readonly failed: number
+    readonly listed: number
+    readonly orphans: number
+    readonly preRestore: number
+    readonly truncated: boolean
+    readonly undated: number
+    readonly young: number
+Refused [interface]<Reason extends string = CommitRefusal>
+    readonly ok: false
+    readonly reason: Reason
+Scanner [interface]
+    readonly streamMaxBytes: number
+    scan(source: Readable, options: ScanOptions): Promise<ScanVerdict>
+ScannerOff [interface]
+    readonly off: string
+ScanOptions [interface]
+    readonly maxBytes: number
+    readonly signal?: AbortSignal
+ScanUnavailableReason [type] = 'connect_failed' | 'timeout' | 'connection_closed' | 'too_large' | 'scanner_error' | 'unexpected_reply' | 'source_error' | 'source_stalled' | 'aborted'
+ScanVerdict [type] = { readonly kind: 'clean'; } | { readonly kind: 'infected'; readonly signature: string; } | { readonly kind: 'unavailable'; readonly reason: ScanUnavailableReason; }
+seconds [const]: (n: number) => number
+silentAudit [const]: AuditHook
+sniff [function]: (leading: Uint8Array) => SniffableType | null
+SNIFF_BYTES [const]: 64
+SNIFFABLE_TYPES [const]: readonly ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/heic", "application/pdf", "application/zip"]
+SniffableType [type] = (typeof SNIFFABLE_TYPES)[number]
+STAGE_PREFIX [const]: "stage"
+StagedSweepResult [interface]
+    readonly deleted: number
+    readonly failed: number
+    readonly kept: number
+    readonly listed: number
+    readonly truncated: boolean
+StoreCapabilities [interface]
+    readonly conditionalCopy: boolean
+    readonly developmentOnly: boolean
+    readonly enforcesSignatures: boolean
+    readonly maxObjectBytes: number
+    readonly presign: 'post-policy' | 'signed-put' | 'none'
+systemClock [const]: Clock
+TypeEntry [interface]
+    readonly ext: string
+    readonly reason: string | null
+    readonly rule: 'sniffed' | 'unsniffable'
+    readonly type: string
+TypeRule [type] = 'sniffed' | Unsniffable
+unsniffable [function]: (reason: string, options?: { readonly ext?: string; }) => Unsniffable
+Unsniffable [interface]
+    readonly ext: string
+    readonly kind: 'unsniffable'
+    readonly reason: string
+Uploads [interface]
+    commit(policy: Policy, input: CommitInput): Promise<CommitResult>
+    downloadUrl(policy: Policy, key: string, options?: DownloadOptions): Promise<string>
+    intent(policy: Policy, input: IntentInput): Promise<IntentResult>
+    openDownload(policy: Policy, key: string, options?: Omit<DownloadOptions, 'ttl'>): Promise<ProxiedDownload | null>
+    parseKey(policy: Policy, key: unknown): ParsedKey | null
+    purgeScope(policy: Policy, scope: string): Promise<number>
+    readonly policies: readonly Policy[]
+    receive(policy: Policy, input: ReceiveInput): Promise<ReceiveResult>
+    reconcile(policy: Policy, options: { readonly claimIndex: ClaimIndex; readonly armed: boolean; }): Promise<ReconcileResult>
+    sweepStaged(options?: { readonly limit?: number; }): Promise<StagedSweepResult>
+UploadsConfig [interface]
+    readonly audit?: AuditHook
+    readonly bucketAccess?: 'checked' | 'private-asserted'
+    readonly clock?: Clock
+    readonly environment: Environment
+    readonly fence: EpochFence | { readonly off: string; }
+    readonly grants: GrantStore
+    readonly lifecycle?: 'checked' | 'external'
+    readonly orphans?: OrphanOptions
+    readonly policies: readonly Policy[]
+    readonly scanner: Scanner | ScannerOff
+    readonly store: ObjectStore
+UploadsConfigError [class]
+    (new) (message?: string): UploadsConfigError
+    (new) (message?: string, options?: ErrorOptions): UploadsConfigError
+    cause?: unknown
+    message: string
+    readonly name = "UploadsConfigError"
+    stack?: string
+    static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+    static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+    static stackTraceLimit: number
+UploadsEvent [type] = { readonly type: 'grant.issued'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly shape: 'proxied' | 'presigned'; readonly size: number; readonly contentType: string; readonly expiresAt: number; } | { readonly type: 'intent.refused'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly reason: string; } | { readonly type: 'upload.committed'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly key: string; readonly size: number; readonly contentType: string; } | { readonly type: 'upload.refused'; readonly policy: string; /** Null when the grant could not be read (unknown, expired or spent). */ readonly principalId: string | null; readonly scope: string | null; /** The public reason the caller sees. */ readonly reason: string; /** The internal cause (a scanner signature, which fence moved); never shown to the client. */ readonly detail: string; } | { /** A refused or spent object could not be deleted; the sweeps will find it. */ readonly type: 'cleanup.failed'; readonly key: string; readonly error: string; } | { /** An operator assertion the package could not check itself, named at boot. */ readonly type: 'config.asserted'; readonly setting: string; readonly reason: string; }
+UploadShape [type] = 'proxied' | 'presigned'
+UploadsUsageError [class]
+    (new) (message?: string): UploadsUsageError
+    (new) (message?: string, options?: ErrorOptions): UploadsUsageError
+    cause?: unknown
+    message: string
+    readonly name = "UploadsUsageError"
+    stack?: string
+    static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+    static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+    static stackTraceLimit: number
 
 ## types reached through the exports (not exported by name)
