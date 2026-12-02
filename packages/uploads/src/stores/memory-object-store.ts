@@ -165,8 +165,10 @@ export class MemoryObjectStore implements ObjectStore {
     return Promise.resolve();
   }
 
-  list(prefix: string, limit: number): Promise<Listing> {
-    const keys = this.keys().filter((key) => key.startsWith(prefix));
+  list(prefix: string, limit: number, startAfter?: string): Promise<Listing> {
+    const keys = this.keys().filter(
+      (key) => key.startsWith(prefix) && (startAfter === undefined || key > startAfter),
+    );
 
     const objects = keys.slice(0, limit).map((key) => {
       const object = this.objects.get(key) as StoredObject;

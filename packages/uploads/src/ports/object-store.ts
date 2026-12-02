@@ -178,9 +178,11 @@ export interface ObjectStore {
 
   /**
    * At most `limit` objects whose key starts with `prefix`, in key order, and
-   * whether there were more.
+   * whether there were more. With `startAfter`, only keys strictly after it in
+   * key order are listed (S3 `StartAfter`), and `truncated` speaks of what
+   * follows the returned page; this is how a sweep pages through a prefix.
    */
-  list(prefix: string, limit: number): Promise<Listing>;
+  list(prefix: string, limit: number, startAfter?: string): Promise<Listing>;
 
   /**
    * Delete every object under `prefix` and return how many were deleted.

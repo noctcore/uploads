@@ -12,7 +12,7 @@
  * until it is armed, caps deletes per scope and says when it saw only part of
  * the prefix.
  */
-import { scopePrefix } from './keys';
+import { parseKey, scopePrefix } from './keys';
 import { STAGE_PREFIX, type Policy } from './policy';
 import type { AuditHook } from './ports/audit';
 import type { ClaimIndex } from './ports/claim-index';
@@ -36,8 +36,14 @@ export interface StagedSweepResult {
   /** Younger than the longest grant TTL plus 1 h, or without a date. */
   readonly kept: number;
   readonly failed: number;
+  /** True when the run stopped at its limit with more of `stage/` after it. */
   readonly truncated: boolean;
+  /** The last key this run looked at when it stopped early, else null: where the next run starts. */
+  readonly resumeAfter: string | null;
 }
+
+/** Most keys asked of the store per list call. */
+export const SWEEP_PAGE = 1000;
 
 async function tryDelete(deps: SweepDeps, key: string): Promise<boolean> {
   try {
@@ -55,29 +61,54 @@ async function tryDelete(deps: SweepDeps, key: string): Promise<boolean> {
   }
 }
 
-/** Delete staged objects older than the longest grant TTL plus 1 h. */
+/**
+ * Delete staged objects older than the longest grant TTL plus 1 h, looking at
+ * up to `limit` keys from just after `startAfter` (or the start of `stage/`),
+ * page by page. Young objects are skipped, never a reason to stop, so they
+ * cannot starve old objects behind them: a run that hits `limit` returns
+ * `resumeAfter`, and the next run continues from there.
+ */
 export async function sweepStaged(
   deps: SweepDeps,
   longestTtl: number,
   limit: number,
+  startAfter: string | null,
 ): Promise<StagedSweepResult> {
-  const listing = await deps.store.list(`${STAGE_PREFIX}/`, limit);
   const cutoff = deps.clock.now() - longestTtl - STAGED_SWEEP_SLACK;
+  let cursor = startAfter ?? undefined;
+  let listed = 0;
   let deleted = 0;
   let kept = 0;
   let failed = 0;
+  let more = true;
 
-  for (const object of listing.objects) {
-    if (object.lastModified === null || object.lastModified.getTime() > cutoff) {
-      kept += 1;
-      continue;
+  while (more && listed < limit) {
+    const page = await deps.store.list(
+      `${STAGE_PREFIX}/`,
+      Math.min(SWEEP_PAGE, limit - listed),
+      cursor,
+    );
+
+    for (const object of page.objects) {
+      listed += 1;
+      cursor = object.key;
+
+      if (object.lastModified === null || object.lastModified.getTime() > cutoff) kept += 1;
+      else if (await tryDelete(deps, object.key)) deleted += 1;
+      else failed += 1;
     }
 
-    if (await tryDelete(deps, object.key)) deleted += 1;
-    else failed += 1;
+    more = page.truncated && page.objects.length > 0;
   }
 
-  return { listed: listing.objects.length, deleted, kept, failed, truncated: listing.truncated };
+  return {
+    listed,
+    deleted,
+    kept,
+    failed,
+    truncated: more,
+    resumeAfter: more ? (cursor ?? null) : null,
+  };
 }
 
 export interface ReconcileOptions {
@@ -96,6 +127,8 @@ export interface ReconcileSettings {
 export interface ReconcileResult {
   readonly listed: number;
   readonly truncated: boolean;
+  /** Under the prefix but not a key this package builds for the policy: never deleted. */
+  readonly foreign: number;
   /** Younger than the age floor. */
   readonly young: number;
   /** No `lastModified`, so no age: kept. */
@@ -112,10 +145,6 @@ export interface ReconcileResult {
   readonly armed: boolean;
 }
 
-function scopeOf(policy: Policy, key: string): string {
-  return key.slice(policy.prefix.length + 1).split('/')[0] ?? '';
-}
-
 /** List a policy's sealed objects, ask the claim index, and delete (when armed) what nothing claims. */
 export async function reconcile(
   deps: SweepDeps,
@@ -126,27 +155,32 @@ export async function reconcile(
   const listing = await deps.store.list(`${policy.prefix}/`, settings.scanCap);
   const now = deps.clock.now();
   const restoredAt = settings.restoreMarker === null ? null : await settings.restoreMarker();
-  const candidates: ListedObject[] = [];
+  const candidates: { readonly object: ListedObject; readonly scope: string }[] = [];
+  let foreign = 0;
   let young = 0;
   let undated = 0;
   let preRestore = 0;
 
   for (const object of listing.objects) {
     const written = object.lastModified?.getTime();
+    // Only a key this package built for the policy is ever a candidate: an
+    // object some other writer put under the prefix is not ours to delete.
+    const parsed = parseKey(policy, object.key);
 
-    if (written === undefined) undated += 1;
+    if (parsed === null) foreign += 1;
+    else if (written === undefined) undated += 1;
     else if (now - written < settings.ageFloor) young += 1;
     else if (restoredAt !== null && written < restoredAt + RESTORE_SKEW) preRestore += 1;
-    else candidates.push(object);
+    else candidates.push({ object, scope: parsed.scope });
   }
 
-  const orphans: ListedObject[] = [];
+  const orphans: (typeof candidates)[number][] = [];
 
   for (let start = 0; start < candidates.length; start += CLAIM_BATCH) {
     const batch = candidates.slice(start, start + CLAIM_BATCH);
-    const claimed = await options.claimIndex.claimed(batch.map((object) => object.key));
+    const claimed = await options.claimIndex.claimed(batch.map(({ object }) => object.key));
 
-    for (const object of batch) if (!claimed.has(object.key)) orphans.push(object);
+    for (const candidate of batch) if (!claimed.has(candidate.object.key)) orphans.push(candidate);
   }
 
   const perScope = new Map<string, number>();
@@ -155,8 +189,7 @@ export async function reconcile(
   let failed = 0;
 
   if (options.armed) {
-    for (const object of orphans) {
-      const scope = scopeOf(policy, object.key);
+    for (const { object, scope } of orphans) {
       const used = perScope.get(scope) ?? 0;
 
       if (used >= settings.deleteCapPerScope) {
@@ -174,6 +207,7 @@ export async function reconcile(
   return {
     listed: listing.objects.length,
     truncated: listing.truncated,
+    foreign,
     young,
     undated,
     preRestore,
