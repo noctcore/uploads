@@ -15,11 +15,13 @@ packages/uploads            core: policies, keys, grants, sniffing, sealing, swe
 packages/uploads-s3         S3 adapter (aws, r2, rustfs and s3rver profiles), the store probe
 packages/uploads-redis      Redis grant store
 packages/uploads-nestjs     NestJS module, the proxied upload route, sweeps on @noctcore/jobs
+examples/basic              a NestJS app on @noctcore/auth with both upload shapes (smoke and integration tests)
 site/                       the docs site (Starlight)
 docker-compose.yml          RustFS, s3rver, clamd and Redis for the integration suites
 ```
 
-Each package has `src/` and `tests/`; integration suites are `tests/integration/*.int.test.ts`.
+Each package (and the example) has `src/` and `tests/`; integration suites are
+`tests/integration/*.int.test.ts`.
 
 ## Checks
 

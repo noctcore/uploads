@@ -1,0 +1,218 @@
+// The smoke test: boots the whole AppModule on the memory store with a
+// scripted scanner and no Redis, then walks both upload shapes the way a
+// browser would. No Docker; runs in every CI leg.
+import type { INestApplication } from '@nestjs/common';
+import { describeRoutes } from '@noctcore/auth-nestjs';
+import type { MemoryObjectStore, PresignedUpload, Uploads } from '@noctcore/uploads';
+import { UPLOADS } from '@noctcore/uploads-nestjs';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { bootApp, Browser, md5, PDF, PNG, signedIn } from './support';
+
+// The routes reachable without a session. Adding one is a decision a reviewer
+// should see in the diff. The upload route is public to the session guard
+// because the grant is its credential; CSRF still applies to it.
+const PUBLIC_ROUTES = [
+  'GET /health',
+  'GET /auth/session',
+  'POST /auth/register',
+  'POST /auth/login',
+  'POST /auth/logout',
+  'POST /uploads/:policy/:grant',
+];
+
+let app: INestApplication;
+let store: MemoryObjectStore;
+
+beforeAll(async () => {
+  const booted = await bootApp();
+
+  app = booted.app;
+  store = booted.store as MemoryObjectStore;
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+async function documentIntent(browser: Browser, bytes: Buffer, type = 'application/pdf') {
+  const intent = await browser.send('POST', '/documents/intent', {
+    size: bytes.length,
+    type,
+    name: '../../quarterly report.pdf',
+  });
+
+  expect(intent.status).toBe(201);
+
+  return (intent.body['upload'] as { path: string }).path;
+}
+
+describe('AppModule', () => {
+  it('opens exactly the routes on the public list', () => {
+    const open = describeRoutes(app)
+      .filter((route) => route.public)
+      .map((route) => `${route.method} ${route.path}`)
+      .sort();
+
+    expect(open).toEqual([...PUBLIC_ROUTES].sort());
+  });
+
+  it('refuses the upload routes without a session', async () => {
+    const browser = new Browser(app);
+
+    await browser.send('GET', '/health');
+
+    const answer = await browser.send('POST', '/avatar/intent', { size: 1, type: 'image/png' });
+
+    expect(answer.status).toBe(401);
+  });
+
+  it('avatar: presigned upload, commit, then a pinned download link', async () => {
+    const browser = await signedIn(app);
+
+    const intent = await browser.send('POST', '/avatar/intent', {
+      size: PNG.length,
+      type: 'image/png',
+      md5: md5(PNG),
+    });
+
+    expect(intent.status).toBe(201);
+
+    // The browser uploads straight to the store with the signed headers.
+    const upload = intent.body['upload'] as PresignedUpload;
+
+    expect(upload.kind).toBe('put');
+    expect(await store.send(upload, { body: PNG })).toEqual({ status: 200 });
+
+    const commit = await browser.send('POST', '/avatar/commit', { grant: intent.body['grant'] });
+
+    expect(commit.status).toBe(201);
+    expect(commit.body['key']).toMatch(/^avatars\/[^/]+\/[0-9a-f-]{36}\.png$/u);
+
+    const link = await browser.send('GET', '/avatar');
+    const served = await store.serveDownload(String(link.body['url']));
+
+    expect(served.status).toBe(200);
+    expect(served.headers).toMatchObject({ 'content-type': 'image/png' });
+  });
+
+  it('avatar: an HTML file declared as a PNG is refused at commit', async () => {
+    const browser = await signedIn(app);
+    const html = Buffer.from('<html><script>alert(1)</script></html>');
+
+    const intent = await browser.send('POST', '/avatar/intent', {
+      size: html.length,
+      type: 'image/png',
+      md5: md5(html),
+    });
+
+    await store.send(intent.body['upload'] as PresignedUpload, { body: html });
+
+    const commit = await browser.send('POST', '/avatar/commit', { grant: intent.body['grant'] });
+
+    expect(commit).toMatchObject({ status: 422, body: { error: { code: 'signature' } } });
+  });
+
+  it('document: proxied upload through the route, listed, downloaded as an attachment', async () => {
+    const browser = await signedIn(app);
+    const path = await documentIntent(browser, PDF);
+
+    const uploaded = await browser.raw('POST', path, {
+      headers: {
+        origin: 'http://app.test',
+        'sec-fetch-site': 'same-origin',
+        'x-csrf-token': browser.cookies.get('csrf') ?? '',
+        'content-type': 'application/octet-stream',
+      },
+      bytes: PDF,
+    });
+
+    expect(uploaded).toMatchObject({
+      status: 201,
+      body: { name: 'quarterly report.pdf', size: PDF.length, type: 'application/pdf' },
+    });
+
+    const list = await browser.send('GET', '/documents');
+    const [row] = list.body['documents'] as { id: string }[];
+    const download = await browser.send('GET', `/documents/${row?.id ?? ''}/download`);
+
+    expect(download.status).toBe(200);
+    expect(download.raw.equals(PDF)).toBe(true);
+
+    expect(download.headers).toMatchObject({
+      'content-type': 'application/pdf',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+    });
+
+    expect(download.headers['content-disposition']).toMatch(/^attachment;/u);
+  });
+
+  it("document: another user's id downloads nothing", async () => {
+    const owner = await signedIn(app);
+    const other = await signedIn(app);
+    const path = await documentIntent(owner, PDF);
+
+    await owner.raw('POST', path, {
+      headers: {
+        origin: 'http://app.test',
+        'sec-fetch-site': 'same-origin',
+        'x-csrf-token': owner.cookies.get('csrf') ?? '',
+        'content-type': 'application/octet-stream',
+      },
+      bytes: PDF,
+    });
+
+    const [row] = (await owner.send('GET', '/documents')).body['documents'] as { id: string }[];
+
+    expect((await other.send('GET', `/documents/${row?.id ?? ''}/download`)).status).toBe(404);
+  });
+
+  it('sweeps work as plain functions without Redis', async () => {
+    const uploads = app.get<string, Uploads>(UPLOADS);
+
+    await expect(uploads.sweepStaged()).resolves.toMatchObject({ deleted: 0 });
+  });
+});
+
+// U18, the CSRF half: the proxied route is @Public() to the session guard but
+// never exempt from CSRF. csrfGate answers a cross-site post before any body
+// parser or the route reads it, so the grant is not spent either.
+describe('upload-route-requires-csrf-header', () => {
+  const octet = { 'content-type': 'application/octet-stream' };
+
+  it('refuses a cross-site POST without the CSRF header, and the grant still works after', async () => {
+    const browser = await signedIn(app);
+    const path = await documentIntent(browser, PDF);
+
+    // A form on another site posting at the route: the browser attaches the
+    // cookies, but the page cannot read or send the CSRF token.
+    const forged = await browser.raw('POST', path, {
+      headers: { ...octet, origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
+      bytes: PDF,
+    });
+
+    expect(forged).toMatchObject({ status: 403, body: { error: { code: 'forbidden' } } });
+
+    // Same origin but no CSRF header: refused too.
+    const headerless = await browser.raw('POST', path, {
+      headers: { ...octet, origin: 'http://app.test', 'sec-fetch-site': 'same-origin' },
+      bytes: PDF,
+    });
+
+    expect(headerless.status).toBe(403);
+
+    // The refused requests never reached the route: the grant is unspent.
+    const real = await browser.raw('POST', path, {
+      headers: {
+        ...octet,
+        origin: 'http://app.test',
+        'sec-fetch-site': 'same-origin',
+        'x-csrf-token': browser.cookies.get('csrf') ?? '',
+      },
+      bytes: PDF,
+    });
+
+    expect(real.status).toBe(201);
+  });
+});

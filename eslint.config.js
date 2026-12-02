@@ -114,6 +114,12 @@ export default tseslint.config(
     rules: { 'noctcore-contracts/no-direct-process-env': 'off' },
   },
   {
+    // The example app's entry point owns its process: it reads the
+    // environment once and hands it to readConfig, which checks it.
+    files: ['examples/*/src/main.ts'],
+    rules: { 'noctcore-contracts/no-direct-process-env': 'off' },
+  },
+  {
     // The integration suites read the service URLs from the environment the
     // same way; a test helper has no config module to go through.
     files: ['packages/*/tests/support/**/*.ts'],
