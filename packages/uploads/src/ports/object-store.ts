@@ -185,9 +185,12 @@ export interface ObjectStore {
   list(prefix: string, limit: number, startAfter?: string): Promise<Listing>;
 
   /**
-   * Delete every object under `prefix` and return how many were deleted.
-   * Resolving means no object remains under it: any per-key failure throws.
-   * Refuses (throws) an empty prefix or one that does not end with `/`.
+   * Erase every object under `prefix` and return how many keys held one.
+   * Resolving means nothing remains readable under it, by key or by any other
+   * handle the store keeps: a store that keeps object versions deletes every
+   * version and delete marker too, not just the current object. Any per-key
+   * failure throws. Refuses (throws) an empty prefix or one that does not end
+   * with `/`.
    */
   deletePrefix(prefix: string): Promise<number>;
 

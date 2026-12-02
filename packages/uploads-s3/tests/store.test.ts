@@ -306,6 +306,7 @@ describe('deletePrefix', () => {
 
   it('throws when any key fails to delete', async () => {
     const { store } = storeWith({
+      GetBucketVersioningCommand: () => ({}),
       ListObjectsV2Command: () => ({
         Contents: [{ Key: 'p/a' }, { Key: 'p/b' }],
         IsTruncated: false,
@@ -318,10 +319,67 @@ describe('deletePrefix', () => {
 
   it('throws when objects remain after the store answered success', async () => {
     const { store } = storeWith({
+      GetBucketVersioningCommand: () => ({}),
       ListObjectsV2Command: () => ({ Contents: [{ Key: 'p/a' }], IsTruncated: false }),
       DeleteObjectsCommand: () => ({}),
     });
 
     await expect(store.deletePrefix('p/')).rejects.toThrow(/objects remain/u);
+  });
+
+  it('deletes by version id on a versioned bucket, delete markers included', async () => {
+    const { store, calls } = storeWith({
+      GetBucketVersioningCommand: () => ({ Status: 'Enabled' }),
+      ListObjectVersionsCommand: (input) =>
+        input['MaxKeys'] === 1
+          ? {}
+          : {
+              Versions: [
+                { Key: 'p/a', VersionId: 'v2' },
+                { Key: 'p/a', VersionId: 'v1' },
+              ],
+              DeleteMarkers: [{ Key: 'p/b', VersionId: 'm1' }],
+              IsTruncated: false,
+            },
+      DeleteObjectsCommand: () => ({}),
+    });
+
+    expect(await store.deletePrefix('p/')).toBe(1);
+
+    const sent = calls.find((call) => call.command === 'DeleteObjectsCommand');
+
+    expect(sent?.input['Delete']).toEqual({
+      Objects: [
+        { Key: 'p/a', VersionId: 'v2' },
+        { Key: 'p/a', VersionId: 'v1' },
+        { Key: 'p/b', VersionId: 'm1' },
+      ],
+      Quiet: true,
+    });
+  });
+
+  it('takes a bucket whose versioning it cannot read for a versioned one', async () => {
+    const { store, calls } = storeWith({
+      GetBucketVersioningCommand: () => {
+        throw s3Error(403, 'AccessDenied');
+      },
+      ListObjectVersionsCommand: () => ({}),
+    });
+
+    expect(await store.deletePrefix('p/')).toBe(0);
+    expect(calls.map((call) => call.command)).toContain('ListObjectVersionsCommand');
+  });
+
+  it('throws when versions remain after the store answered success', async () => {
+    const { store } = storeWith({
+      GetBucketVersioningCommand: () => ({ Status: 'Suspended' }),
+      ListObjectVersionsCommand: () => ({
+        Versions: [{ Key: 'p/a', VersionId: 'v1' }],
+        IsTruncated: false,
+      }),
+      DeleteObjectsCommand: () => ({}),
+    });
+
+    await expect(store.deletePrefix('p/')).rejects.toThrow(/versions remain/u);
   });
 });

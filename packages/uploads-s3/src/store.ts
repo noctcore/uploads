@@ -35,6 +35,7 @@ import {
   GetPublicAccessBlockCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
+  ListObjectVersionsCommand,
   PutObjectCommand,
   type S3Client,
 } from '@aws-sdk/client-s3';
@@ -388,6 +389,29 @@ export class S3ObjectStore implements ObjectStore {
         `deletePrefix needs a non-empty prefix ending in /, got "${prefix}"`,
       );
 
+    // A bucket that keeps versions hides a plain delete behind a delete marker
+    // and keeps the bytes: an erased account would still be readable by
+    // version id. Unknown counts as versioned, the safe side (the version
+    // listing works on any bucket).
+    return (await this.keepsVersions())
+      ? this.deleteEveryVersion(prefix)
+      : this.deleteCurrentObjects(prefix);
+  }
+
+  /** False only when the bucket answers that it was never versioned. */
+  private async keepsVersions(): Promise<boolean> {
+    try {
+      const { Status } = await this.client.send(
+        new GetBucketVersioningCommand({ Bucket: this.bucket }),
+      );
+
+      return versioningOf(Status) === 'versioned';
+    } catch {
+      return true;
+    }
+  }
+
+  private async deleteCurrentObjects(prefix: string): Promise<number> {
     let deleted = 0;
     let after: string | undefined;
 
@@ -396,22 +420,10 @@ export class S3ObjectStore implements ObjectStore {
 
       if (page.objects.length === 0) break;
 
-      const result = await this.client.send(
-        new DeleteObjectsCommand({
-          Bucket: this.bucket,
-          Delete: { Objects: page.objects.map(({ key }) => ({ Key: key })), Quiet: true },
-        }),
+      await this.sendDeletes(
+        prefix,
+        page.objects.map(({ key }) => ({ Key: key })),
       );
-
-      const failed = result.Errors ?? [];
-
-      if (failed.length > 0) {
-        const first = failed[0];
-
-        throw new Error(
-          `deletePrefix ${prefix}: ${failed.length} object(s) were not deleted (first: ${first?.Key ?? '?'} ${first?.Code ?? ''})`,
-        );
-      }
 
       deleted += page.objects.length;
       after = page.objects.at(-1)?.key;
@@ -427,6 +439,81 @@ export class S3ObjectStore implements ObjectStore {
       throw new Error(`deletePrefix ${prefix}: objects remain after every delete succeeded`);
 
     return deleted;
+  }
+
+  /** Delete every version and delete marker under the prefix; counts the keys that held a version. */
+  private async deleteEveryVersion(prefix: string): Promise<number> {
+    let keys = 0;
+    let lastKey: string | undefined;
+    let keyMarker: string | undefined;
+    let versionMarker: string | undefined;
+
+    for (;;) {
+      const page = await this.client.send(
+        new ListObjectVersionsCommand({
+          Bucket: this.bucket,
+          Prefix: prefix,
+          MaxKeys: S3_PAGE,
+          ...(keyMarker === undefined ? {} : { KeyMarker: keyMarker }),
+          ...(versionMarker === undefined ? {} : { VersionIdMarker: versionMarker }),
+        }),
+      );
+
+      const entries = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])].map((entry) => {
+        if (entry.Key === undefined || entry.VersionId === undefined)
+          throw new Error('the store listed an object version without a key or a version id');
+
+        return { Key: entry.Key, VersionId: entry.VersionId };
+      });
+
+      // S3 lists versions in key order, so a key is counted when it changes.
+      for (const { Key } of page.Versions ?? []) {
+        if (Key !== lastKey) {
+          keys += 1;
+          lastKey = Key;
+        }
+      }
+
+      if (entries.length > 0) await this.sendDeletes(prefix, entries);
+
+      if (page.IsTruncated !== true) break;
+
+      keyMarker = page.NextKeyMarker;
+      versionMarker = page.NextVersionIdMarker;
+
+      if (keyMarker === undefined && versionMarker === undefined)
+        throw new Error('the store said the version listing is truncated and gave no marker');
+    }
+
+    const left = await this.client.send(
+      new ListObjectVersionsCommand({ Bucket: this.bucket, Prefix: prefix, MaxKeys: 1 }),
+    );
+
+    if ((left.Versions?.length ?? 0) + (left.DeleteMarkers?.length ?? 0) > 0)
+      throw new Error(`deletePrefix ${prefix}: versions remain after every delete succeeded`);
+
+    return keys;
+  }
+
+  private async sendDeletes(
+    prefix: string,
+    objects: { Key: string; VersionId?: string }[],
+  ): Promise<void> {
+    const result = await this.client.send(
+      new DeleteObjectsCommand({
+        Bucket: this.bucket,
+        Delete: { Objects: objects, Quiet: true },
+      }),
+    );
+
+    const failed = result.Errors ?? [];
+    const first = failed[0];
+
+    if (first === undefined) return;
+
+    throw new Error(
+      `deletePrefix ${prefix}: ${failed.length} object(s) were not deleted (first: ${first.Key ?? '?'} ${first.Code ?? ''})`,
+    );
   }
 
   async presign(request: PresignRequest): Promise<PresignedUpload> {
