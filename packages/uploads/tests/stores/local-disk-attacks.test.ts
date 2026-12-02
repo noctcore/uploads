@@ -1,12 +1,23 @@
 // Local disk store: path traversal attacks against the one store that maps
 // keys onto a filesystem.
 //
-// Stopped by: stores/local-disk-store.ts (segment grammar, containment check
-//   under the real root, lstat on every component, O_NOFOLLOW).
+// Stopped by: stores/local-disk-store.ts (segment grammar with no device names
+//   or trailing dots, one flat file per key named by its SHA-256, a real path
+//   check after every write and before every read and delete, O_NOFOLLOW).
 // Learn: The attack table, U5 (/uploads/learn/attacks/#u5)
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -93,36 +104,49 @@ describe('local disk store refuses hostile keys', () => {
   });
 });
 
+/** Where the store keeps a key: one flat file named by the key's SHA-256. */
+const fileOf = (key: string) =>
+  join(root, 'objects', createHash('sha256').update(key).digest('hex'));
+
 describe('local disk store never follows a symlink', () => {
-  it('refuses to write through a symlinked directory planted in the root', async () => {
-    await put('stage/first.txt');
+  it('keys never become directories, so a key cannot reach a planted directory', async () => {
+    await put('stage/a/b/c.txt');
 
-    if (!trySymlink(outside, join(root, 'objects', 'stage', 'link'), 'dir')) return;
+    expect(readdirSync(join(root, 'objects'))).toEqual([basename(fileOf('stage/a/b/c.txt'))]);
+  });
 
-    await expect(put('stage/link/escape.txt')).rejects.toThrow(/symbolic link/u);
-    expect(existsSync(join(outside, 'escape.txt'))).toBe(false);
+  it('replaces a symlink planted under a key on write instead of following it', async () => {
+    writeFileSync(join(outside, 'target.txt'), 'untouched');
+
+    if (!trySymlink(join(outside, 'target.txt'), fileOf('a/planted.txt'), 'file')) return;
+
+    await put('a/planted.txt', 'mine');
+
+    expect(readFileSync(join(outside, 'target.txt'), 'utf8')).toBe('untouched');
+    expect(lstatSync(fileOf('a/planted.txt')).isSymbolicLink()).toBe(false);
   });
 
   it('refuses to read or delete through a symlinked file', async () => {
     writeFileSync(join(outside, 'secret.txt'), 'top secret');
-    mkdirSync(join(root, 'objects', 'a'), { recursive: true });
 
-    if (!trySymlink(join(outside, 'secret.txt'), join(root, 'objects', 'a', 'secret.txt'), 'file'))
-      return;
+    if (!trySymlink(join(outside, 'secret.txt'), fileOf('a/secret.txt'), 'file')) return;
 
     await expect(store.head('a/secret.txt')).rejects.toThrow(/symbolic link/u);
     await expect(store.delete('a/secret.txt')).rejects.toThrow(/symbolic link/u);
     expect(existsSync(join(outside, 'secret.txt'))).toBe(true);
   });
 
-  it('does not list through a symlinked directory', async () => {
+  it('does not list or delete through a symlink', async () => {
+    await put('p/real.txt');
     writeFileSync(join(outside, 'leak.txt'), 'x');
-    mkdirSync(join(root, 'objects', 'p'), { recursive: true });
 
-    if (!trySymlink(outside, join(root, 'objects', 'p', 'link'), 'dir')) return;
+    if (!trySymlink(join(outside, 'leak.txt'), fileOf('p/link.txt'), 'file')) return;
 
-    expect((await store.list('p/', 10)).objects).toEqual([]);
-    expect(await store.deletePrefix('p/')).toBe(0);
+    expect((await store.list('p/', 10)).objects.map((object) => object.key)).toEqual([
+      'p/real.txt',
+    ]);
+
+    expect(await store.deletePrefix('p/')).toBe(1);
     expect(existsSync(join(outside, 'leak.txt'))).toBe(true);
   });
 
@@ -133,6 +157,54 @@ describe('local disk store never follows a symlink', () => {
     if (!trySymlink(outside, join(root, 'objects'), 'dir')) return;
 
     await expect(put('x/z.txt')).rejects.toThrow(/plain directory/u);
+    await expect(store.head('x/y.txt')).rejects.toThrow(/plain directory/u);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+});
+
+describe('local disk store on case-insensitive and Windows disks', () => {
+  it('keeps keys that differ only in case apart on any disk', async () => {
+    await put('avatars/Alice/f.png', 'alice upper');
+    await put('avatars/alice/f.png', 'alice lower');
+
+    const read = async (key: string) => {
+      const head = await store.head(key);
+      const bytes = await store.readRange(key, 100, head?.etag ?? '');
+
+      return Buffer.from(bytes as Uint8Array).toString();
+    };
+
+    expect(await read('avatars/Alice/f.png')).toBe('alice upper');
+    expect(await read('avatars/alice/f.png')).toBe('alice lower');
+    expect(await store.deletePrefix('avatars/alice/')).toBe(1);
+    expect(await read('avatars/Alice/f.png')).toBe('alice upper');
+  });
+
+  const DEVICES = [
+    'CON',
+    'con',
+    'Prn',
+    'aux',
+    'NUL',
+    'nul.txt',
+    'COM1',
+    'com9.log',
+    'LPT1',
+    'lpt5.x',
+  ];
+
+  for (const name of [...DEVICES, 'trailing.', 'a.b.']) {
+    it(`refuses the Windows-unsafe segment ${JSON.stringify(name)}`, async () => {
+      await expect(put(`a/${name}`)).rejects.toThrow(UploadsUsageError);
+      await expect(put(`${name}/b`)).rejects.toThrow(UploadsUsageError);
+      await expect(store.head(`a/${name}`)).rejects.toThrow(UploadsUsageError);
+    });
+  }
+
+  it('still admits names that only start like a device', async () => {
+    await expect(put('a/console.txt')).resolves.toHaveProperty('etag');
+    await expect(put('a/com10')).resolves.toHaveProperty('etag');
+    await expect(put('a/nullable')).resolves.toHaveProperty('etag');
   });
 });
 
