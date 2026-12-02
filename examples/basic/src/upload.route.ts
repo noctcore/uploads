@@ -29,7 +29,13 @@ export class UploadRoute extends ProxiedUploadRoute {
     super(uploads);
   }
 
-  /** A small fixed-window limit per address; use @nestjs/throttler or your proxy in production. */
+  /**
+   * An example only: a fixed window per socket address in a map nothing ever
+   * prunes. Behind a proxy every client shares the proxy's address, and the
+   * map grows with every address it sees. In a real app use @nestjs/throttler
+   * (with Redis storage when you run replicas) and set Express `trust proxy`
+   * to your hop count so the client address is the real one.
+   */
   protected override allow(request: IncomingMessage): boolean {
     const client = request.socket.remoteAddress ?? 'unknown';
     const now = systemClock.now();

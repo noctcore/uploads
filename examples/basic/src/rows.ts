@@ -21,7 +21,11 @@ export class Rows {
   /** userId -> avatar key */
   readonly avatars = new Map<string, string>();
   readonly documents = new Map<string, DocumentRow>();
-  /** sha256(grant) -> what the intent handler knew: the display name. */
+  /**
+   * sha256(grant) -> what the intent handler knew: the display name. An
+   * example only: an intent that is never uploaded stays here until restart.
+   * A real app keeps this in its database or in Redis with the grant's TTL.
+   */
   private readonly pending = new Map<string, { readonly name: string }>();
 
   rememberIntent(grant: string, name: string): void {
