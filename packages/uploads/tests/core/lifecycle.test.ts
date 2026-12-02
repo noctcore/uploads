@@ -1,0 +1,337 @@
+// The lifecycle end to end on the memory stores: audit ordering, intent
+// refusals, both presign binds, proxied receive, downloads and usage errors.
+import { describe, expect, it } from 'vitest';
+
+import {
+  createUploads,
+  memoryGrantStore,
+  memoryObjectStore,
+  UploadsUsageError,
+  type PresignedUpload,
+} from '../../src';
+import { bumpableFence, scriptedScanner } from '../../src/testing';
+import {
+  avatarIntent,
+  avatarPolicy,
+  bodyOf,
+  documentPolicy,
+  md5,
+  PDF,
+  PNG,
+  presignedUpload,
+  rig,
+} from '../support';
+
+describe('intent', () => {
+  it('records the grant before the grant exists, and creates none when the audit hook throws', async () => {
+    const order: string[] = [];
+    const grants = memoryGrantStore();
+    const create = grants.create.bind(grants);
+
+    grants.create = async (...args) => {
+      order.push('grant');
+
+      return create(...args);
+    };
+
+    const uploads = await createUploads({
+      environment: 'test',
+      store: memoryObjectStore(),
+      grants,
+      fence: bumpableFence(),
+      scanner: scriptedScanner(),
+      policies: [avatarPolicy()],
+      audit: {
+        record: (event) => {
+          order.push(event.type);
+
+          if (order.includes('fail')) throw new Error('audit down');
+        },
+      },
+    });
+
+    const avatar = uploads.policies[0];
+
+    if (avatar === undefined) throw new Error('no policy');
+
+    await uploads.intent(avatar, avatarIntent(PNG));
+    expect(order).toEqual(['grant.issued', 'grant']);
+
+    order.push('fail');
+    await expect(uploads.intent(avatar, avatarIntent(PNG))).rejects.toThrow('audit down');
+    expect(grants.size).toBe(1);
+  });
+
+  it('refuses an undeclared type, a bad md5 and a missing md5 on a signed-put store', async () => {
+    const r = await rig();
+
+    expect(await r.uploads.intent(r.avatar, avatarIntent(PNG, { type: 'image/gif' }))).toEqual({
+      ok: false,
+      reason: 'type',
+    });
+
+    expect(await r.uploads.intent(r.avatar, avatarIntent(PNG, { md5: 'nope' }))).toEqual({
+      ok: false,
+      reason: 'md5',
+    });
+
+    const { md5: _drop, ...noMd5 } = avatarIntent(PNG);
+
+    expect(await r.uploads.intent(r.avatar, noMd5)).toEqual({ ok: false, reason: 'md5' });
+
+    expect(await r.uploads.intent(r.avatar, avatarIntent(PNG, { size: 0 }))).toEqual({
+      ok: false,
+      reason: 'size',
+    });
+
+    expect(r.audit.ofType('intent.refused')).toHaveLength(4);
+    expect(r.grants.size).toBe(0);
+  });
+
+  it('throws for an unregistered policy, a bad principal or an ambiguous shape', async () => {
+    const r = await rig();
+
+    await expect(r.uploads.intent(avatarPolicy(), avatarIntent(PNG))).rejects.toThrow(
+      UploadsUsageError,
+    );
+
+    await expect(
+      r.uploads.intent(r.avatar, avatarIntent(PNG, { principalId: '' })),
+    ).rejects.toThrow(UploadsUsageError);
+
+    await expect(
+      r.uploads.intent(r.avatar, avatarIntent(PNG, { shape: 'proxied' })),
+    ).rejects.toThrow(/shape/u);
+  });
+
+  it('signs a PUT with length, type, md5 and if-none-match, and a POST without md5', async () => {
+    const put = await rig();
+    const intent = await put.uploads.intent(put.avatar, avatarIntent(PNG));
+
+    expect(intent.ok && intent.upload).toMatchObject({
+      kind: 'put',
+      headers: {
+        'Content-Length': String(PNG.length),
+        'Content-Type': 'image/png',
+        'Content-MD5': md5(PNG),
+        'If-None-Match': '*',
+      },
+    });
+
+    const post = await rig({ store: { presign: 'post-policy' } });
+    const { md5: _drop, ...noMd5 } = avatarIntent(PNG);
+    const postIntent = await post.uploads.intent(post.avatar, noMd5);
+
+    expect(postIntent.ok && postIntent.upload.kind).toBe('post');
+    expect(postIntent.ok && postIntent.expiresAt).toBe(post.clock.now() + 5 * 60_000);
+  });
+});
+
+describe('commit', () => {
+  it('seals under avatars/<scope>/, deletes the staging object and audits the commit', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+    const result = await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' });
+
+    expect(result).toMatchObject({ ok: true, size: PNG.length, type: 'image/png' });
+    expect(r.store.keys()).toEqual([result.ok ? result.key : '']);
+    expect(r.audit.ofType('upload.committed')).toHaveLength(1);
+  });
+
+  it("answers 'missing' when nothing was uploaded", async () => {
+    const r = await rig();
+    const intent = await r.uploads.intent(r.avatar, avatarIntent(PNG));
+
+    expect(
+      await r.uploads.commit(r.avatar, {
+        grant: intent.ok ? intent.grant : '',
+        principalId: 'user-1',
+      }),
+    ).toEqual({ ok: false, reason: 'missing' });
+  });
+
+  it('refuses a grant of another policy or shape', async () => {
+    const r = await rig();
+
+    const intent = await r.uploads.intent(r.document, {
+      principalId: 'user-1',
+      scope: 't',
+      size: PDF.length,
+      type: 'application/pdf',
+    });
+
+    expect(
+      await r.uploads.commit(r.document, {
+        grant: intent.ok ? intent.grant : '',
+        principalId: 'user-1',
+      }),
+    ).toEqual({ ok: false, reason: 'expired' });
+  });
+
+  it('reports a failed cleanup and still refuses', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, new Uint8Array([...PNG].reverse()));
+
+    r.store.delete = () => Promise.reject(new Error('store down'));
+
+    expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toEqual({
+      ok: false,
+      reason: 'signature',
+    });
+
+    expect(r.audit.ofType('cleanup.failed')).toHaveLength(1);
+  });
+});
+
+describe('receive', () => {
+  it('stores a proxied upload, seals it and returns the sha256 of what arrived', async () => {
+    const r = await rig();
+
+    const intent = await r.uploads.intent(r.document, {
+      principalId: 'user-1',
+      scope: 'tenant-1',
+      size: PDF.length,
+      type: 'application/pdf',
+    });
+
+    const result = await r.uploads.receive(r.document, {
+      grant: intent.ok ? intent.grant : '',
+      contentType: 'application/octet-stream',
+      contentLength: String(PDF.length),
+      body: bodyOf(PDF),
+    });
+
+    expect(result).toMatchObject({ ok: true, type: 'application/pdf', size: PDF.length });
+    expect(result.ok && result.key).toMatch(/^docs\/tenant-1\/.+\.pdf$/u);
+    expect(result.ok && result.sha256).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  it('a body that errors mid-stream is refused and leaves nothing', async () => {
+    const r = await rig();
+
+    const intent = await r.uploads.intent(r.document, {
+      principalId: 'user-1',
+      scope: 't',
+      size: 100,
+      type: 'application/pdf',
+    });
+
+    const { Readable } = await import('node:stream');
+    let sent = false;
+
+    const body = new Readable({
+      read() {
+        if (sent) {
+          this.destroy(new Error('reset by peer'));
+
+          return;
+        }
+
+        sent = true;
+        this.push(Buffer.from(PDF));
+      },
+    });
+
+    expect(
+      await r.uploads.receive(r.document, {
+        grant: intent.ok ? intent.grant : '',
+        contentType: 'application/octet-stream',
+        contentLength: 100,
+        body,
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'length',
+    });
+
+    expect(r.store.keys()).toEqual([]);
+  });
+});
+
+describe('downloads', () => {
+  it('openDownload pins the type, the disposition, nosniff and a sandbox CSP', async () => {
+    const r = await rig();
+
+    const intent = await r.uploads.intent(r.document, {
+      principalId: 'u',
+      scope: 't',
+      size: PDF.length,
+      type: 'application/pdf',
+    });
+
+    const result = await r.uploads.receive(r.document, {
+      grant: intent.ok ? intent.grant : '',
+      contentType: 'application/octet-stream',
+      contentLength: PDF.length,
+      body: bodyOf(PDF),
+    });
+
+    const download = await r.uploads.openDownload(r.document, result.ok ? result.key : '', {
+      filename: 'Umowa ż.pdf',
+    });
+
+    expect(download?.headers).toEqual({
+      'Content-Type': 'application/pdf',
+      'Content-Length': String(PDF.length),
+      'Content-Disposition': `attachment; filename="Umowa z.pdf"; filename*=UTF-8''Umowa%20%C5%BC.pdf`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cache-Control': 'private, no-store',
+    });
+
+    download?.body.destroy();
+  });
+
+  it('refuses inline on an attachment policy and keys of another policy', async () => {
+    const r = await rig();
+
+    await expect(
+      r.uploads.openDownload(r.document, 'docs/t/00000000-0000-4000-8000-000000000000.pdf', {
+        disposition: 'inline',
+      }),
+    ).rejects.toThrow(/attachments only/u);
+
+    await expect(
+      r.uploads.downloadUrl(r.avatar, 'docs/t/00000000-0000-4000-8000-000000000000.pdf'),
+    ).rejects.toThrow(UploadsUsageError);
+
+    expect(
+      await r.uploads.openDownload(r.document, 'docs/t/00000000-0000-4000-8000-000000000000.pdf'),
+    ).toBeNull();
+  });
+
+  it('downloadUrl lets an inline policy force attachment', async () => {
+    const r = await rig();
+
+    const result = await r.uploads.commit(r.avatar, {
+      grant: await presignedUpload(r, PNG),
+      principalId: 'user-1',
+    });
+
+    const url = new URL(
+      await r.uploads.downloadUrl(r.avatar, result.ok ? result.key : '', {
+        disposition: 'attachment',
+        filename: 'me.png',
+      }),
+    );
+
+    expect(url.searchParams.get('response-content-disposition')).toBe(
+      `attachment; filename="me.png"; filename*=UTF-8''me.png`,
+    );
+  });
+
+  it('the presigned PUT can only be used once (store if-none-match)', async () => {
+    const r = await rig();
+    const intent = await r.uploads.intent(r.avatar, avatarIntent(PNG));
+    const upload = (intent.ok ? intent.upload : null) as PresignedUpload;
+
+    expect((await r.store.send(upload, { body: PNG })).status).toBe(200);
+    expect((await r.store.send(upload, { body: PNG })).status).toBe(412);
+  });
+});
+
+describe('documentPolicy fixture', () => {
+  it('is proxied only', () => {
+    expect(documentPolicy().shapes).toEqual(['proxied']);
+  });
+});
