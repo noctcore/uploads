@@ -84,11 +84,17 @@ function expiresCurrent(rule: LifecycleRule, now: number): boolean {
   return expiration.Date instanceof Date && expiration.Date.getTime() <= now;
 }
 
-/** Whether a rule also removes noncurrent versions (on a versioned bucket, expiry only adds a delete marker). */
+/**
+ * Whether a rule removes every noncurrent version (on a versioned bucket,
+ * expiry only adds a delete marker). A rule that keeps the newest N
+ * noncurrent versions (`NewerNoncurrentVersions`) leaves those bytes forever.
+ */
 function expiresNoncurrent(rule: LifecycleRule): boolean {
-  const days = rule.NoncurrentVersionExpiration?.NoncurrentDays;
+  const noncurrent = rule.NoncurrentVersionExpiration;
+  const days = noncurrent?.NoncurrentDays;
+  const kept = noncurrent?.NewerNoncurrentVersions;
 
-  return typeof days === 'number' && days > 0;
+  return typeof days === 'number' && days > 0 && (kept === undefined || kept === 0);
 }
 
 /**
