@@ -108,8 +108,11 @@ export async function sendPresigned(
 ): Promise<{ readonly status: number; readonly body: string }> {
   if (upload.kind === 'put') {
     const headers = mergeHeaders(upload.headers, input.headers);
+    const names = Object.keys(headers).map((name) => name.toLowerCase());
 
-    if (!Object.keys(headers).some((name) => name.toLowerCase() === 'content-length'))
+    // A browser always sends the length; a request that asks for chunked
+    // transfer instead goes out chunked, with no Content-Length at all.
+    if (!names.includes('content-length') && !names.includes('transfer-encoding'))
       headers['Content-Length'] = String(input.body.length);
 
     return raw('PUT', upload.url, headers, input.body);
