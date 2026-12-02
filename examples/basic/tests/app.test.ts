@@ -1,6 +1,8 @@
 // The smoke test: boots the whole AppModule on the memory store with a
 // scripted scanner and no Redis, then walks both upload shapes the way a
 // browser would. No Docker; runs in every CI leg.
+import type { IncomingHttpHeaders } from 'node:http';
+
 import type { INestApplication } from '@nestjs/common';
 import { describeRoutes } from '@noctcore/auth-nestjs';
 import type { MemoryObjectStore, PresignedUpload, Uploads } from '@noctcore/uploads';
@@ -23,12 +25,14 @@ const PUBLIC_ROUTES = [
 
 let app: INestApplication;
 let store: MemoryObjectStore;
+let pastGate: IncomingHttpHeaders[];
 
 beforeAll(async () => {
   const booted = await bootApp();
 
   app = booted.app;
   store = booted.store as MemoryObjectStore;
+  pastGate = booted.pastGate;
 });
 
 afterAll(async () => {
@@ -177,9 +181,13 @@ describe('AppModule', () => {
 
 // U18, the CSRF half: the proxied route is @Public() to the session guard but
 // never exempt from CSRF. csrfGate answers a cross-site post before any body
-// parser or the route reads it, so the grant is not spent either.
+// parser or the route reads it, so the grant is not spent either. The probe
+// middleware bootApp mounts where the parsers run proves the ordering: a
+// forged request that reached it got past the gate, even if a later CSRF
+// check still answered 403.
 describe('upload-route-requires-csrf-header', () => {
   const octet = { 'content-type': 'application/octet-stream' };
+  const reachedParsers = (probe: string) => pastGate.some((h) => h['x-probe'] === probe);
 
   it('refuses a cross-site POST without the CSRF header, and the grant still works after', async () => {
     const browser = await signedIn(app);
@@ -188,19 +196,31 @@ describe('upload-route-requires-csrf-header', () => {
     // A form on another site posting at the route: the browser attaches the
     // cookies, but the page cannot read or send the CSRF token.
     const forged = await browser.raw('POST', path, {
-      headers: { ...octet, origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
+      headers: {
+        ...octet,
+        origin: 'https://evil.example',
+        'sec-fetch-site': 'cross-site',
+        'x-probe': 'forged',
+      },
       bytes: PDF,
     });
 
     expect(forged).toMatchObject({ status: 403, body: { error: { code: 'forbidden' } } });
+    expect(reachedParsers('forged')).toBe(false);
 
-    // Same origin but no CSRF header: refused too.
+    // Same origin but no CSRF header: refused too, before the parsers.
     const headerless = await browser.raw('POST', path, {
-      headers: { ...octet, origin: 'http://app.test', 'sec-fetch-site': 'same-origin' },
+      headers: {
+        ...octet,
+        origin: 'http://app.test',
+        'sec-fetch-site': 'same-origin',
+        'x-probe': 'headerless',
+      },
       bytes: PDF,
     });
 
     expect(headerless.status).toBe(403);
+    expect(reachedParsers('headerless')).toBe(false);
 
     // The refused requests never reached the route: the grant is unspent.
     const real = await browser.raw('POST', path, {
@@ -209,10 +229,12 @@ describe('upload-route-requires-csrf-header', () => {
         origin: 'http://app.test',
         'sec-fetch-site': 'same-origin',
         'x-csrf-token': browser.cookies.get('csrf') ?? '',
+        'x-probe': 'real',
       },
       bytes: PDF,
     });
 
     expect(real.status).toBe(201);
+    expect(reachedParsers('real')).toBe(true);
   });
 });
