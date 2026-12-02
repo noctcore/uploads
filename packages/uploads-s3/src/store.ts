@@ -71,6 +71,7 @@ import {
 import { isMissing, isPreconditionFailed, statusOf } from './errors';
 import {
   profileCapabilities,
+  profileHasVersioning,
   trustsPolicyStatus,
   type PresignBind,
   type S3Profile,
@@ -398,8 +399,13 @@ export class S3ObjectStore implements ObjectStore {
       : this.deleteCurrentObjects(prefix);
   }
 
-  /** False only when the bucket answers that it was never versioned. */
+  /**
+   * False when the profile has no versioning (R2: no versioning call is sent)
+   * or the bucket answers that it was never versioned.
+   */
   private async keepsVersions(): Promise<boolean> {
+    if (!profileHasVersioning(this.profile)) return false;
+
     try {
       const { Status } = await this.client.send(
         new GetBucketVersioningCommand({ Bucket: this.bucket }),
@@ -441,48 +447,50 @@ export class S3ObjectStore implements ObjectStore {
     return deleted;
   }
 
-  /** Delete every version and delete marker under the prefix; counts the keys that held a version. */
+  /**
+   * Delete every version and delete marker under the prefix; counts the keys
+   * that held a current object. Each page is deleted and the listing starts again
+   * from the beginning, never from a marker that points at a deleted version.
+   */
   private async deleteEveryVersion(prefix: string): Promise<number> {
     let keys = 0;
-    let lastKey: string | undefined;
-    let keyMarker: string | undefined;
-    let versionMarker: string | undefined;
+    let previousFirst: string | undefined;
 
     for (;;) {
       const page = await this.client.send(
-        new ListObjectVersionsCommand({
-          Bucket: this.bucket,
-          Prefix: prefix,
-          MaxKeys: S3_PAGE,
-          ...(keyMarker === undefined ? {} : { KeyMarker: keyMarker }),
-          ...(versionMarker === undefined ? {} : { VersionIdMarker: versionMarker }),
-        }),
+        new ListObjectVersionsCommand({ Bucket: this.bucket, Prefix: prefix, MaxKeys: S3_PAGE }),
       );
 
-      const entries = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])].map((entry) => {
-        if (entry.Key === undefined || entry.VersionId === undefined)
-          throw new Error('the store listed an object version without a key or a version id');
+      const entries = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])]
+        .map((entry) => {
+          if (entry.Key === undefined || entry.VersionId === undefined)
+            throw new Error('the store listed an object version without a key or a version id');
 
-        return { Key: entry.Key, VersionId: entry.VersionId };
-      });
+          return { Key: entry.Key, VersionId: entry.VersionId };
+        })
+        .sort((a, b) => (a.Key < b.Key ? -1 : a.Key > b.Key ? 1 : 0));
 
-      // S3 lists versions in key order, so a key is counted when it changes.
-      for (const { Key } of page.Versions ?? []) {
-        if (Key !== lastKey) {
-          keys += 1;
-          lastKey = Key;
-        }
+      const first = entries[0];
+
+      if (first === undefined) break;
+
+      // The same first entry after a successful delete: the store is not deleting.
+      const firstId = `${first.Key}\u0000${first.VersionId}`;
+
+      if (firstId === previousFirst)
+        throw new Error(`deletePrefix ${prefix}: versions remain after every delete succeeded`);
+
+      previousFirst = firstId;
+
+      // A key counts once when its current version is an object (not a delete
+      // marker), the same keys an unversioned bucket would have listed.
+      for (const version of page.Versions ?? []) {
+        if (version.IsLatest === true) keys += 1;
       }
 
-      if (entries.length > 0) await this.sendDeletes(prefix, entries);
+      await this.sendDeletes(prefix, entries);
 
       if (page.IsTruncated !== true) break;
-
-      keyMarker = page.NextKeyMarker;
-      versionMarker = page.NextVersionIdMarker;
-
-      if (keyMarker === undefined && versionMarker === undefined)
-        throw new Error('the store said the version listing is truncated and gave no marker');
     }
 
     const left = await this.client.send(

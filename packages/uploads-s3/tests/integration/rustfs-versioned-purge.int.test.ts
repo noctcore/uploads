@@ -9,8 +9,9 @@ import {
   PutBucketVersioningCommand,
   type S3Client,
 } from '@aws-sdk/client-s3';
+import { objectStoreConformance, runConformance } from '@noctcore/uploads/testing';
 import { Readable } from 'node:stream';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { s3Store } from '../../src';
 import {
@@ -49,6 +50,8 @@ async function versionsUnder(client: S3Client, bucket: string, prefix: string) {
   }
 }
 
+const api = { describe, it };
+
 const body = (text: string) => Readable.from([Buffer.from(text)]);
 
 describeWith(RUSTFS_ENDPOINT, 'RustFS versioned bucket erasure', (endpoint) => {
@@ -81,7 +84,7 @@ describeWith(RUSTFS_ENDPOINT, 'RustFS versioned bucket erasure', (endpoint) => {
 
     const oldVersion = before.find((entry) => entry.key === 'p/u1/b.bin' && !entry.marker);
 
-    expect(await store.deletePrefix('p/u1/')).toBe(2);
+    expect(await store.deletePrefix('p/u1/')).toBe(1);
     expect(await versionsUnder(client, bucket, 'p/u1/')).toEqual([]);
     expect(await store.head('p/u1/a.bin')).toBeNull();
 
@@ -111,4 +114,17 @@ describeWith(RUSTFS_ENDPOINT, 'RustFS versioned bucket erasure', (endpoint) => {
     expect(await store.deletePrefix('big/')).toBe(1200);
     expect(await versionsUnder(client, bucket, 'big/')).toEqual([]);
   }, 120_000);
+
+  // The core's conformance suite on the versioned bucket, with the version-aware
+  // probe, so the erasure case sees noncurrent versions and delete markers. The
+  // presign, unsigned-write and download groups run in the main conformance suite.
+  const context = {
+    listAllVersions: async (prefix: string) =>
+      (await versionsUnder(client, bucket, prefix)).map(
+        (entry) => `${entry.key}#${entry.versionId}${entry.marker ? ' (delete marker)' : ''}`,
+      ),
+    skip: ['presign-binds', 'unsigned-put-refused', 'download-pins'] as const,
+  };
+
+  runConformance('rustfs versioned', objectStoreConformance(store, context), api);
 });
