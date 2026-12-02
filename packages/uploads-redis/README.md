@@ -1,8 +1,8 @@
 # @noctcore/uploads-redis
 
 > [!WARNING]
-> **Pre-production, 0.x.** Nothing here is released or stable yet. The API will change between minor
-> versions; pin an exact version once it is published.
+> **Pre-production, 0.x.** 0.1.0 is on npm, but nothing here is stable yet. The API will change
+> between minor versions before 1.0; pin an exact version.
 
 The Redis grant store for `@noctcore/uploads`: each grant is written once with its TTL
 (`SET NX PX`) and spent with one `GETDEL`, so of any number of concurrent commits exactly one gets

@@ -1,8 +1,8 @@
 # @noctcore/uploads-nestjs
 
 > [!WARNING]
-> **Pre-production, 0.x.** Nothing here is released or stable yet. The API will change between minor
-> versions; pin an exact version once it is published.
+> **Pre-production, 0.x.** 0.1.0 is on npm, but nothing here is stable yet. The API will change
+> between minor versions before 1.0; pin an exact version.
 
 The NestJS module for `@noctcore/uploads`: one uploads service created at boot (an unsafe
 configuration stops the boot), the proxied upload route (raw octet-stream, exact length, the grant
