@@ -112,6 +112,24 @@ function positiveInt(value: number, name: string): number {
   return value;
 }
 
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * A failed put whose cleanup delete failed too. The put's error stays the
+ * story (its message leads, and it is `cause` and `errors[0]`); the delete's
+ * error rides along as `errors[1]`, so an outage during cleanup cannot hide
+ * why the put failed.
+ */
+function cleanupFailed(error: unknown, cleanup: unknown, key: string): AggregateError {
+  return new AggregateError(
+    [error, cleanup],
+    `${messageOf(error)} (and deleting ${key} after it failed: ${messageOf(cleanup)})`,
+    { cause: error },
+  );
+}
+
 /** Read at most `limit` bytes from a stream, then stop and release it. */
 async function readAtMost(body: Readable, limit: number): Promise<Uint8Array> {
   const chunks: Buffer[] = [];
@@ -277,7 +295,11 @@ export class S3ObjectStore implements ObjectStore {
 
       // The store may have committed the object before the failure reached
       // us (a lost response); a rejected put must leave nothing behind.
-      await this.delete(key);
+      try {
+        await this.delete(key);
+      } catch (cleanup) {
+        throw cleanupFailed(error, cleanup, key);
+      }
 
       throw error;
     }

@@ -216,6 +216,37 @@ describe('putStream', () => {
 
     expect(calls.at(-1)).toMatchObject({ command: 'DeleteObjectCommand', input: { Key: 'k' } });
   });
+
+  it('keeps the put error when the cleanup delete fails too, with the delete error attached', async () => {
+    const putError = s3Error(400, 'BadDigest');
+    const deleteError = networkError();
+
+    const { store } = storeWith({
+      PutObjectCommand: async (input) => {
+        await drainingPut(input);
+
+        throw putError;
+      },
+      DeleteObjectCommand: () => {
+        throw deleteError;
+      },
+    });
+
+    const failure: unknown = await store
+      .putStream('k', Readable.from([Buffer.from('abcd')]), { length: 4, contentType: 'x/y' })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).cause).toBe(putError);
+    expect((failure as AggregateError).errors).toEqual([putError, deleteError]);
+
+    expect((failure as AggregateError).message).toMatch(
+      /^BadDigest \(and deleting k after it failed: connect ECONNREFUSED/u,
+    );
+  });
 });
 
 describe('list', () => {
