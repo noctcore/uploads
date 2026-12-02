@@ -1,41 +1,35 @@
 # Real services for the integration suites of the packages that need them.
-# Ports are offset from the defaults so local MinIO and Redis keep running.
+# Ports are offset from the defaults so local stores and Redis keep running.
 #   docker compose up -d --wait
 #   bun run test:integration
 #
-# - minio, rustfs: the two S3 stores the conformance suite runs against. Both
-#   take the throwaway credentials from .env.example; they protect nothing.
+# - rustfs: the S3 store the conformance and integration suites run against.
+#   It verifies signatures, POST policies and the conditional headers
+#   (if-none-match, if-match, the copy source pin) that the seal and the size
+#   cap rest on. Throwaway credentials from .env.example; they protect nothing.
 #   The suites create their own buckets.
-# - clamd: ClamAV's daemon on its default TCP port, for the scanner adapter.
-#   The first start downloads the signatures, which takes a few minutes; the
-#   health check waits for it.
-# - redis: the grant store. The single-use guarantee needs GETDEL, so Redis
-#   6.2 or later.
+# - rustfs-sse: RustFS with SSE-S3 available, for the SSE copy ETag test.
+# - s3rver: quick local development only. It accepts unsigned writes and
+#   ignores conditional headers, so the suite runs a smoke test against it,
+#   never the conformance cases (the s3rver profile is refused in production).
+# - clamd: ClamAV's daemon with a one-line test signature set and the config
+#   in docker/clamd (no signature download, starts in seconds).
+# - redis, redis-6.2: the grant store, on the current release and on the
+#   oldest one with GETDEL (the single-use guarantee needs it).
 services:
-  minio:
-    # The community image is no longer published under minio/minio on Docker
-    # Hub; this is the last release (2025-04-22), kept for tests only.
-    image: bitnamilegacy/minio:2025.4.22
-    environment:
-      MINIO_ROOT_USER: uploads-test
-      MINIO_ROOT_PASSWORD: uploads-test-secret
-      MINIO_DEFAULT_BUCKETS: ''
-    ports: ['9400:9000']
-    healthcheck:
-      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:9000/minio/health/live']
-      interval: 3s
-      timeout: 3s
-      retries: 20
   rustfs:
-    image: rustfs/rustfs:1.0.7
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     environment:
       RUSTFS_ACCESS_KEY: uploads-test
       RUSTFS_SECRET_KEY: uploads-test-secret
       RUSTFS_OBS_LOG_DIRECTORY: ''
       RUSTFS_OBS_USE_STDOUT: 'true'
+      RUSTFS_OBS_PROFILING_EXPORT_ENABLED: 'false'
     ports: ['9410:9000']
+    # Owned by the image's own user (rustfs, uid 10001), which cannot write a
+    # root-owned tmpfs and exits.
     tmpfs:
-      - /data
+      - /data:uid=10001,gid=10001
     healthcheck:
       test:
         [
@@ -51,19 +45,85 @@ services:
       timeout: 3s
       retries: 20
       start_period: 10s
+  # The same store with SSE-S3 available (a throwaway master key), for the
+  # test that proves the seal fails closed when a copy gets a new ETag.
+  rustfs-sse:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    environment:
+      RUSTFS_ACCESS_KEY: uploads-test
+      RUSTFS_SECRET_KEY: uploads-test-secret
+      RUSTFS_OBS_LOG_DIRECTORY: ''
+      RUSTFS_OBS_USE_STDOUT: 'true'
+      RUSTFS_OBS_PROFILING_EXPORT_ENABLED: 'false'
+      RUSTFS_SSE_S3_MASTER_KEY: dXBsb2Fkcy10ZXN0LXNzZS1tYXN0ZXIta2V5LTAwMzI=
+    ports: ['9411:9000']
+    tmpfs:
+      - /data:uid=10001,gid=10001
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'curl',
+          '--fail',
+          '--silent',
+          '--output',
+          '/dev/null',
+          'http://127.0.0.1:9000/health',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+  s3rver:
+    image: ghcr.io/clockwisesoftware/s3rver:latest@sha256:51774e8e3bd4ebd04646f5ddfb6937c348ec3a5ae3af25e3fe0756c905dcca96
+    environment:
+      BUCKETS: uploads-dev
+    ports: ['4579:4569']
+    # The image's server.js keeps its store under /tmp/s3rver, written by the
+    # image's own user (node, uid 1000).
+    tmpfs:
+      - /tmp/s3rver:uid=1000,gid=1000
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4569/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 20
   clamd:
-    image: clamav/clamav-debian:1.5
+    image: clamav/clamav-debian:1.5@sha256:85f35b3eee903dbd96c5ca250c5aa13d230d97987c0f876f7d46f001f9414239
+    user: clamav
+    entrypoint: ['clamd']
+    command: ['--foreground', '--config-file=/uploads/clamd.conf']
+    volumes:
+      - ./docker/clamd/clamd.conf:/uploads/clamd.conf:ro
+      - ./docker/clamd/uploads-test-eicar.ndb:/signatures/uploads-test-eicar.ndb:ro
+    tmpfs:
+      - /tmp
     ports: ['3410:3310']
     healthcheck:
-      test: ['CMD', '/usr/local/bin/clamdcheck.sh']
-      interval: 10s
-      timeout: 10s
+      test: ['CMD', 'clamdscan', '--config-file=/uploads/clamd.conf', '--ping', '1']
+      interval: 2s
+      timeout: 5s
       retries: 30
-      start_period: 120s
+      start_period: 5s
   redis:
     image: redis:7.4-alpine
     command: ['redis-server', '--maxmemory-policy', 'noeviction']
     ports: ['6405:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 20
+  redis-6.2:
+    image: redis:6.2-alpine
+    command: ['redis-server', '--maxmemory-policy', 'noeviction']
+    ports: ['6406:6379']
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 2s
