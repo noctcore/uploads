@@ -5,7 +5,10 @@
  * so the conformance suite has a reference that passes it. It simulates both
  * presign binds (a POST policy and a signed PUT) through `send`, enforcing
  * the same conditions a real store would: exact length, type, MD5, write once
- * and expiry. It is `developmentOnly`, so production refuses it at boot.
+ * and expiry. Download URLs are signed over every query parameter, as an S3
+ * presigned GET is, and `serveDownload` answers them, refusing any URL whose query was
+ * changed after signing. It is `developmentOnly`, so production refuses it
+ * at boot.
  */
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -55,6 +58,14 @@ export interface MemoryObjectStoreOptions {
 }
 
 const URL_PREFIX = 'memory://upload/';
+const DOWNLOAD_PREFIX = 'memory://object/';
+
+interface SignedDownload {
+  readonly key: string;
+  readonly query: string;
+  readonly pins: DownloadPins;
+  readonly expiresAt: number;
+}
 
 export class MemoryObjectStore implements ObjectStore {
   readonly capabilities: StoreCapabilities;
@@ -62,6 +73,7 @@ export class MemoryObjectStore implements ObjectStore {
   readonly rangeReads: number[] = [];
   private readonly objects = new Map<string, StoredObject>();
   private readonly pending = new Map<string, PendingUpload>();
+  private readonly downloads = new Map<string, SignedDownload>();
   private readonly clock: Clock;
   private readonly bucket: BucketReport;
 
@@ -267,13 +279,53 @@ export class MemoryObjectStore implements ObjectStore {
   }
 
   downloadUrl(key: string, pins: DownloadPins): Promise<string> {
+    const signature = randomUUID();
+
     const query = new URLSearchParams({
       'response-content-type': pins.contentType,
       'response-content-disposition': pins.contentDisposition,
       expires: String(pins.expiresInSeconds),
+      signature,
+    }).toString();
+
+    this.downloads.set(signature, {
+      key,
+      query,
+      pins,
+      expiresAt: this.clock.now() + pins.expiresInSeconds * 1000,
     });
 
-    return Promise.resolve(`memory://object/${encodeURIComponent(key)}?${query.toString()}`);
+    return Promise.resolve(`${DOWNLOAD_PREFIX}${encodeURIComponent(key)}?${query}`);
+  }
+
+  /**
+   * Serve a download URL as the bucket would: 403 when the signature is
+   * unknown, expired, or the query differs in any way from what was signed
+   * (an added `response-content-type` included), 404 when the object is gone.
+   */
+  serveDownload(url: string): Promise<{ status: number; headers: Record<string, string> }> {
+    const parsed = new URL(url);
+    const signed = this.downloads.get(parsed.searchParams.get('signature') ?? '');
+    const path = `${DOWNLOAD_PREFIX}${encodeURIComponent(signed?.key ?? '')}`;
+
+    if (
+      signed === undefined ||
+      `${parsed.protocol}//${parsed.host}${parsed.pathname}` !== path ||
+      parsed.search !== `?${signed.query}` ||
+      this.clock.now() > signed.expiresAt
+    ) {
+      return Promise.resolve({ status: 403, headers: {} });
+    }
+
+    if (!this.objects.has(signed.key)) return Promise.resolve({ status: 404, headers: {} });
+
+    return Promise.resolve({
+      status: 200,
+      headers: {
+        'content-type': signed.pins.contentType,
+        'content-disposition': signed.pins.contentDisposition,
+      },
+    });
   }
 
   inspect(): Promise<BucketReport> {
