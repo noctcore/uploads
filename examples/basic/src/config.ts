@@ -1,10 +1,18 @@
 // Every setting read once, at boot, from the variables main.ts hands in.
 // Nothing else in the app reads the environment.
 
+import type { Environment } from '@noctcore/uploads';
+
 /** Where uploads land. `memory` is for the smoke test only: a browser cannot reach it. */
 export type StoreKind = 's3rver' | 'rustfs' | 'memory';
 
 export interface AppConfig {
+  /**
+   * From NODE_ENV, mapped explicitly; `development` only when NODE_ENV is
+   * unset. In `production` the core refuses s3rver, the memory grant store and
+   * a bucket without a lifecycle rule on `stage/`.
+   */
+  readonly environment: Environment;
   readonly port: number;
   /** The app's own origin: the only one allowed to send unsafe requests. */
   readonly origin: string;
@@ -34,6 +42,34 @@ function isStore(value: string): value is StoreKind {
   return (STORES as readonly string[]).includes(value);
 }
 
+const ENVIRONMENTS: Readonly<Record<string, Environment>> = {
+  production: 'production',
+  development: 'development',
+  test: 'test',
+};
+
+function readEnvironment(nodeEnv: string | undefined): Environment {
+  if (nodeEnv === undefined || nodeEnv === '') return 'development';
+
+  const environment = ENVIRONMENTS[nodeEnv];
+
+  if (environment === undefined)
+    throw new Error(`NODE_ENV must be production, development or test (got ${nodeEnv})`);
+
+  return environment;
+}
+
+/** RustFS checks signatures, so its keys come from the environment (.env.example has the test pair). */
+function rustfsCredentials(vars: Readonly<Record<string, string | undefined>>) {
+  const accessKeyId = vars['S3_ACCESS_KEY'];
+  const secretAccessKey = vars['S3_SECRET_KEY'];
+
+  if (!accessKeyId || !secretAccessKey)
+    throw new Error('STORE=rustfs needs S3_ACCESS_KEY and S3_SECRET_KEY (see .env.example)');
+
+  return { accessKeyId, secretAccessKey };
+}
+
 export function readConfig(vars: Readonly<Record<string, string | undefined>>): AppConfig {
   const authSecret = vars['AUTH_SECRET'];
   const csrfSecret = vars['CSRF_SECRET'];
@@ -53,6 +89,7 @@ export function readConfig(vars: Readonly<Record<string, string | undefined>>): 
   const rustfs = store === 'rustfs';
 
   return {
+    environment: readEnvironment(vars['NODE_ENV']),
     port: Number(port),
     origin: vars['APP_ORIGIN'] ?? `http://localhost:${port}`,
     authSecret,
@@ -63,8 +100,8 @@ export function readConfig(vars: Readonly<Record<string, string | undefined>>): 
         (rustfs ? vars['RUSTFS_ENDPOINT'] : vars['S3RVER_ENDPOINT']) ??
         (rustfs ? 'http://localhost:9410' : 'http://localhost:4579'),
       bucket: vars['S3_BUCKET'] ?? 'uploads-dev',
-      accessKeyId: rustfs ? (vars['S3_ACCESS_KEY'] ?? 'uploads-test') : 'S3RVER',
-      secretAccessKey: rustfs ? (vars['S3_SECRET_KEY'] ?? 'uploads-test-secret') : 'S3RVER',
+      // s3rver takes any signature; its fixed pair is not a secret.
+      ...(rustfs ? rustfsCredentials(vars) : { accessKeyId: 'S3RVER', secretAccessKey: 'S3RVER' }),
     },
     clamd: {
       host: vars['CLAMD_HOST'] ?? 'localhost',
