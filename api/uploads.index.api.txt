@@ -282,6 +282,7 @@ LocalDiskStore [class]
     private place
     private readonly root
     private realRoot
+    private refusalFor
     private scan
     private writeTemp
     putStream(key: string, body: Readable, options: PutOptions): Promise<{ etag: string; }>
