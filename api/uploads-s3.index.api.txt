@@ -55,6 +55,7 @@ S3ObjectStore [class]
     private policyIsPublic
     private readonly bucket
     private readonly client
+    private readonly clock
     private readonly profile
     putStream(key: string, body: Readable, options: PutOptions): Promise<{ readonly etag: string; }>
     readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
@@ -64,6 +65,7 @@ s3Store [function]: (options: S3StoreOptions) => S3ObjectStore
 S3StoreOptions [interface]
     readonly bucket: string
     readonly client: S3Client
+    readonly clock?: Clock
     readonly maxObjectBytes?: number
     readonly presign?: PresignBind
     readonly profile: S3Profile

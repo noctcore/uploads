@@ -30,6 +30,7 @@ import {
   GetBucketLifecycleConfigurationCommand,
   GetBucketPolicyCommand,
   GetBucketPolicyStatusCommand,
+  GetBucketVersioningCommand,
   GetObjectCommand,
   GetPublicAccessBlockCommand,
   HeadObjectCommand,
@@ -41,9 +42,11 @@ import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
   ExactLengthGuard,
+  systemClock,
   UploadsConfigError,
   UploadsUsageError,
   type BucketReport,
+  type Clock,
   type CopyOptions,
   type DownloadPins,
   type ListedObject,
@@ -58,9 +61,10 @@ import {
 
 import {
   ask,
-  coversStage,
   policyAllowsEveryone,
   publicAccessOf,
+  stageExpirationOf,
+  versioningOf,
   type Answer,
 } from './bucket-report';
 import { isMissing, isPreconditionFailed, statusOf } from './errors';
@@ -95,6 +99,8 @@ export interface S3StoreOptions {
   readonly presign?: PresignBind;
   /** The largest object a policy may allow. Default and maximum 5 GiB (one PutObject). */
   readonly maxObjectBytes?: number;
+  /** The clock `inspect` reads to decide whether a dated lifecycle rule is in effect. Default the system clock. */
+  readonly clock?: Clock;
 }
 
 const changed = 'changed' as const;
@@ -138,6 +144,7 @@ export class S3ObjectStore implements ObjectStore {
   private readonly client: S3Client;
   private readonly bucket: string;
   private readonly profile: S3Profile;
+  private readonly clock: Clock;
 
   constructor(options: S3StoreOptions) {
     if (typeof options.bucket !== 'string' || options.bucket === '')
@@ -146,6 +153,7 @@ export class S3ObjectStore implements ObjectStore {
     this.client = options.client;
     this.bucket = options.bucket;
     this.profile = options.profile;
+    this.clock = options.clock ?? systemClock;
 
     this.capabilities = profileCapabilities(options.profile, {
       ...(options.presign === undefined ? {} : { presign: options.presign }),
@@ -266,6 +274,7 @@ export class S3ObjectStore implements ObjectStore {
     } catch (error) {
       abort.abort(error);
       body.destroy();
+
       // The store may have committed the object before the failure reached
       // us (a lost response); a rejected put must leave nothing behind.
       await this.delete(key);
@@ -480,12 +489,17 @@ export class S3ObjectStore implements ObjectStore {
   async inspect(stagePrefix: string): Promise<BucketReport> {
     const Bucket = this.bucket;
 
-    const [lifecycle, block, policy, acl] = await Promise.all([
+    const [lifecycle, versioning, block, policy, acl] = await Promise.all([
       ask(
         async () =>
           (await this.client.send(new GetBucketLifecycleConfigurationCommand({ Bucket }))).Rules ??
           [],
         ['NoSuchLifecycleConfiguration'],
+      ),
+      ask(
+        async () =>
+          versioningOf((await this.client.send(new GetBucketVersioningCommand({ Bucket }))).Status),
+        [],
       ),
       ask(
         async () =>
@@ -500,12 +514,7 @@ export class S3ObjectStore implements ObjectStore {
       ),
     ]);
 
-    const stageExpiration =
-      lifecycle.kind === 'unreadable'
-        ? 'unreadable'
-        : lifecycle.kind === 'value' && coversStage(lifecycle.value, stagePrefix)
-          ? 'present'
-          : 'absent';
+    const stageExpiration = stageExpirationOf(lifecycle, versioning, stagePrefix, this.clock.now());
 
     return { stageExpiration, publicAccess: publicAccessOf(block, policy, acl) };
   }

@@ -94,7 +94,13 @@ for a quick local loop (`docker compose up s3rver`); the conformance suite runs 
 In production, `createUploads` reads the bucket through `store.inspect('stage/')`:
 
 - `stageExpiration` is `present` only for an enabled rule that expires every current object under
-  `stage/` (a prefix filter, no tag or size filter, an expiration in days or by date).
+  `stage/` (a prefix filter, no tag or size filter, an expiration in days, or by a date that has
+  already come: a rule dated in the future removes nothing until then). The date is compared with
+  the store's `clock` option, the system clock by default.
+- On a versioned bucket (versioning `Enabled` or `Suspended`) expiring the current version only
+  adds a delete marker and keeps the bytes, so the rule must also have a
+  `NoncurrentVersionExpiration`. When a rule could cover `stage/` but the versioning status cannot
+  be read, the answer is `unreadable`.
 - `publicAccess` is `private` when Block Public Access has every switch on, or when the bucket
   policy and the ACL were both read and neither grants everyone; `public` when either does.
   AWS's own `GetBucketPolicyStatus` decides on `aws`. RustFS 1.0.7 answers that call with

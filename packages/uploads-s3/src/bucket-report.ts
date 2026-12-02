@@ -63,24 +63,82 @@ function rulePrefix(rule: LifecycleRule): string | null {
   return filter.Prefix ?? '';
 }
 
-/** Whether an enabled rule expires every current object under `stagePrefix` after a time. */
-export function coversStage(rules: readonly LifecycleRule[], stagePrefix: string): boolean {
+/** Whether the bucket keeps versions: `Enabled` or `Suspended` both leave noncurrent versions behind. */
+export type Versioning = 'unversioned' | 'versioned';
+
+export interface StageCoverage {
+  /** The store's notion of now, in ms since the epoch: a dated expiration counts only once it is due. */
+  readonly now: number;
+  readonly versioning: Versioning;
+}
+
+/** Whether a rule's current-version expiration has taken effect by `now`. */
+function expiresCurrent(rule: LifecycleRule, now: number): boolean {
+  const expiration = rule.Expiration;
+
+  if (expiration === undefined) return false;
+  if (typeof expiration.Days === 'number' && expiration.Days > 0) return true;
+
+  // A dated rule expires objects only from that date on: a rule dated 2099
+  // leaves every staged object in place until then.
+  return expiration.Date instanceof Date && expiration.Date.getTime() <= now;
+}
+
+/** Whether a rule also removes noncurrent versions (on a versioned bucket, expiry only adds a delete marker). */
+function expiresNoncurrent(rule: LifecycleRule): boolean {
+  const days = rule.NoncurrentVersionExpiration?.NoncurrentDays;
+
+  return typeof days === 'number' && days > 0;
+}
+
+/**
+ * Whether an enabled rule removes every object under `stagePrefix` after a
+ * time. On a versioned bucket (versioning `Enabled` or `Suspended`) expiring
+ * the current version only writes a delete marker and keeps the bytes as a
+ * noncurrent version, so the rule must expire noncurrent versions too.
+ */
+export function coversStage(
+  rules: readonly LifecycleRule[],
+  stagePrefix: string,
+  coverage: StageCoverage,
+): boolean {
   return rules.some((rule) => {
     if (rule.Status !== 'Enabled') return false;
-
-    const expiration = rule.Expiration;
-
-    const expires =
-      expiration !== undefined &&
-      ((typeof expiration.Days === 'number' && expiration.Days > 0) ||
-        expiration.Date instanceof Date);
-
-    if (!expires) return false;
+    if (!expiresCurrent(rule, coverage.now)) return false;
+    if (coverage.versioning === 'versioned' && !expiresNoncurrent(rule)) return false;
 
     const prefix = rulePrefix(rule);
 
     return prefix !== null && stagePrefix.startsWith(prefix);
   });
+}
+
+/** The versioning answer of GetBucketVersioning: no status means never versioned. */
+export function versioningOf(status: string | undefined): Versioning {
+  return status === 'Enabled' || status === 'Suspended' ? 'versioned' : 'unversioned';
+}
+
+/**
+ * The `stageExpiration` verdict. A bucket with no rule that could cover
+ * `stage/` is absent whatever its versioning; a rule that could is only
+ * present when versioning was read and the rule still covers it.
+ */
+export function stageExpirationOf(
+  lifecycle: Answer<readonly LifecycleRule[]>,
+  versioning: Answer<Versioning>,
+  stagePrefix: string,
+  now: number,
+): 'present' | 'absent' | 'unreadable' {
+  if (lifecycle.kind === 'unreadable') return 'unreadable';
+
+  const rules = lifecycle.kind === 'value' ? lifecycle.value : [];
+
+  if (!coversStage(rules, stagePrefix, { now, versioning: 'unversioned' })) return 'absent';
+  if (versioning.kind === 'unreadable') return 'unreadable';
+
+  const kind = versioning.kind === 'value' ? versioning.value : 'unversioned';
+
+  return coversStage(rules, stagePrefix, { now, versioning: kind }) ? 'present' : 'absent';
 }
 
 const PUBLIC_GROUPS = new Set([

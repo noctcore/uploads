@@ -9,25 +9,37 @@ import {
   coversStage,
   policyAllowsEveryone,
   publicAccessOf,
+  stageExpirationOf,
+  versioningOf,
 } from '../src/bucket-report';
 import { s3Store } from '../src';
 import { networkError, s3Error, stubClient } from './support/stub-client';
 
 const stage = 'stage/';
+const NOW = Date.UTC(2026, 11, 2, 12);
+const plain = { now: NOW, versioning: 'unversioned' } as const;
+const versioned = { now: NOW, versioning: 'versioned' } as const;
+const fixedClock = { now: () => NOW };
 
 describe('coversStage', () => {
   it('counts only an enabled expiration whose filter is a prefix of stage/', () => {
     const expire = { Days: 1 };
 
     expect(
-      coversStage([{ Status: 'Enabled', Filter: { Prefix: 'stage/' }, Expiration: expire }], stage),
+      coversStage(
+        [{ Status: 'Enabled', Filter: { Prefix: 'stage/' }, Expiration: expire }],
+        stage,
+        plain,
+      ),
     ).toBe(true);
 
-    expect(coversStage([{ Status: 'Enabled', Filter: {}, Expiration: expire }], stage)).toBe(true);
-
-    expect(coversStage([{ Status: 'Enabled', Prefix: 'st', Expiration: expire }], stage)).toBe(
+    expect(coversStage([{ Status: 'Enabled', Filter: {}, Expiration: expire }], stage, plain)).toBe(
       true,
     );
+
+    expect(
+      coversStage([{ Status: 'Enabled', Prefix: 'st', Expiration: expire }], stage, plain),
+    ).toBe(true);
 
     for (const rule of [
       { Status: 'Disabled' as const, Filter: { Prefix: 'stage/' }, Expiration: expire },
@@ -52,8 +64,83 @@ describe('coversStage', () => {
         AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
       },
     ]) {
-      expect(coversStage([rule], stage), JSON.stringify(rule)).toBe(false);
+      expect(coversStage([rule], stage, plain), JSON.stringify(rule)).toBe(false);
     }
+  });
+
+  it('counts a dated expiration only once its date is at or before now', () => {
+    const dated = (offsetMs: number) => [
+      {
+        Status: 'Enabled' as const,
+        Filter: { Prefix: 'stage/' },
+        Expiration: { Date: new Date(NOW + offsetMs) },
+      },
+    ];
+
+    expect(coversStage(dated(-86_400_000), stage, plain)).toBe(true);
+    expect(coversStage(dated(0), stage, plain)).toBe(true);
+    expect(coversStage(dated(1), stage, plain)).toBe(false);
+    expect(coversStage(dated(73 * 365 * 86_400_000), stage, plain)).toBe(false);
+  });
+
+  it('on a versioned bucket counts only a rule that also expires noncurrent versions', () => {
+    const rule = (extra: object) => [
+      {
+        Status: 'Enabled' as const,
+        Filter: { Prefix: 'stage/' },
+        Expiration: { Days: 1 },
+        ...extra,
+      },
+    ];
+
+    expect(coversStage(rule({}), stage, plain)).toBe(true);
+    expect(coversStage(rule({}), stage, versioned)).toBe(false);
+
+    expect(
+      coversStage(rule({ NoncurrentVersionExpiration: { NoncurrentDays: 1 } }), stage, versioned),
+    ).toBe(true);
+
+    for (const noncurrent of [{ NoncurrentDays: 0 }, { NewerNoncurrentVersions: 2 }, {}]) {
+      expect(
+        coversStage(rule({ NoncurrentVersionExpiration: noncurrent }), stage, versioned),
+        JSON.stringify(noncurrent),
+      ).toBe(false);
+    }
+  });
+});
+
+describe('stageExpirationOf', () => {
+  const none = { kind: 'none' } as const;
+  const unreadable = { kind: 'unreadable' } as const;
+  const value = <T>(v: T) => ({ kind: 'value', value: v }) as const;
+
+  const current = [{ Status: 'Enabled' as const, Filter: {}, Expiration: { Days: 1 } }];
+
+  const both = [
+    {
+      Status: 'Enabled' as const,
+      Filter: {},
+      Expiration: { Days: 1 },
+      NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+    },
+  ];
+
+  it('reads the versioning status: Enabled and Suspended keep versions', () => {
+    expect(versioningOf('Enabled')).toBe('versioned');
+    expect(versioningOf('Suspended')).toBe('versioned');
+    expect(versioningOf(undefined)).toBe('unversioned');
+  });
+
+  it('needs the lifecycle read, and the versioning read whenever a rule could cover stage/', () => {
+    expect(stageExpirationOf(unreadable, value('unversioned'), stage, NOW)).toBe('unreadable');
+    expect(stageExpirationOf(none, unreadable, stage, NOW)).toBe('absent');
+    expect(stageExpirationOf(value([]), unreadable, stage, NOW)).toBe('absent');
+    expect(stageExpirationOf(value(current), unreadable, stage, NOW)).toBe('unreadable');
+    expect(stageExpirationOf(value(both), unreadable, stage, NOW)).toBe('unreadable');
+    expect(stageExpirationOf(value(current), value('unversioned'), stage, NOW)).toBe('present');
+    expect(stageExpirationOf(value(current), none, stage, NOW)).toBe('present');
+    expect(stageExpirationOf(value(current), value('versioned'), stage, NOW)).toBe('absent');
+    expect(stageExpirationOf(value(both), value('versioned'), stage, NOW)).toBe('present');
   });
 });
 
@@ -168,6 +255,40 @@ describe('public access', () => {
     expect(publicAccessOf(none, value(false), unreadable)).toBe('unreadable');
     expect(publicAccessOf(unreadable, unreadable, unreadable)).toBe('unreadable');
   });
+
+  it('needs every block switch on before it trusts the block over a public policy or ACL', () => {
+    const all = {
+      BlockPublicAcls: true,
+      IgnorePublicAcls: true,
+      BlockPublicPolicy: true,
+      RestrictPublicBuckets: true,
+    };
+
+    const value = <T>(v: T) => ({ kind: 'value', value: v }) as const;
+
+    const publicAcl = [
+      {
+        Grantee: { Type: 'Group' as const, URI: 'http://acs.amazonaws.com/groups/global/AllUsers' },
+      },
+    ];
+
+    // IgnorePublicAcls off: a public ACL is still served.
+    expect(
+      publicAccessOf(value({ ...all, IgnorePublicAcls: false }), value(false), value(publicAcl)),
+    ).toBe('public');
+
+    // RestrictPublicBuckets off: a public policy is still served.
+    expect(
+      publicAccessOf(value({ ...all, RestrictPublicBuckets: false }), value(true), value([])),
+    ).toBe('public');
+
+    for (const name of ['BlockPublicAcls', 'BlockPublicPolicy'] as const) {
+      expect(
+        publicAccessOf(value({ ...all, [name]: false }), value(true), value(publicAcl)),
+        name,
+      ).toBe('public');
+    }
+  });
 });
 
 describe('inspect', () => {
@@ -178,6 +299,7 @@ describe('inspect', () => {
 
     const { client } = stubClient({
       GetBucketLifecycleConfigurationCommand: notImplemented,
+      GetBucketVersioningCommand: notImplemented,
       GetPublicAccessBlockCommand: notImplemented,
       GetBucketPolicyStatusCommand: notImplemented,
       GetBucketAclCommand: notImplemented,
@@ -192,6 +314,7 @@ describe('inspect', () => {
   it('uses the policy status on aws and the policy document on rustfs', async () => {
     const handlers = {
       GetBucketLifecycleConfigurationCommand: () => ({ Rules: [] }),
+      GetBucketVersioningCommand: () => ({}),
       GetPublicAccessBlockCommand: () => {
         throw s3Error(404, 'NoSuchPublicAccessBlockConfiguration');
       },
@@ -217,5 +340,47 @@ describe('inspect', () => {
 
     expect(aws.calls.map((call) => call.command)).not.toContain('GetBucketPolicyCommand');
     expect(rustfs.calls.map((call) => call.command)).not.toContain('GetBucketPolicyStatusCommand');
+  });
+
+  it('judges a dated rule against the store clock and a versioned bucket by its noncurrent expiry', async () => {
+    const report = async (rules: object[], versioning: () => unknown) => {
+      const { client } = stubClient({
+        GetBucketLifecycleConfigurationCommand: () => ({ Rules: rules }),
+        GetBucketVersioningCommand: versioning,
+        GetPublicAccessBlockCommand: () => ({}),
+        GetBucketPolicyCommand: () => {
+          throw s3Error(404, 'NoSuchBucketPolicy');
+        },
+        GetBucketAclCommand: () => ({ Grants: [] }),
+      });
+
+      return (
+        await s3Store({ client, bucket: 'b', profile: 'rustfs', clock: fixedClock }).inspect(stage)
+      ).stageExpiration;
+    };
+
+    const dated = (ms: number) => [
+      { Status: 'Enabled', Filter: { Prefix: 'stage/' }, Expiration: { Date: new Date(ms) } },
+    ];
+
+    const days = [{ Status: 'Enabled', Filter: { Prefix: 'stage/' }, Expiration: { Days: 1 } }];
+    const unversioned = () => ({});
+
+    expect(await report(dated(NOW - 1000), unversioned)).toBe('present');
+    expect(await report(dated(NOW + 1000), unversioned)).toBe('absent');
+    expect(await report(days, () => ({ Status: 'Enabled' }))).toBe('absent');
+    expect(await report(days, () => ({ Status: 'Suspended' }))).toBe('absent');
+
+    expect(
+      await report([{ ...days[0], NoncurrentVersionExpiration: { NoncurrentDays: 1 } }], () => ({
+        Status: 'Enabled',
+      })),
+    ).toBe('present');
+
+    expect(
+      await report(days, () => {
+        throw s3Error(403, 'AccessDenied');
+      }),
+    ).toBe('unreadable');
   });
 });
