@@ -23,8 +23,8 @@
 <a id="status"></a>
 
 > [!WARNING]
-> **Pre-production, 0.x.** Nothing is released and nothing here is stable. The packages are empty
-> shells while the first version is built; do not depend on them yet.
+> **Pre-production, 0.x.** Nothing is released and nothing here is stable. The API will change
+> between minor versions; pin an exact version once the first one is published.
 
 ## What it is
 
@@ -46,12 +46,53 @@ No multipart parsing, no image processing, no fetch-by-URL import.
 
 ## Packages
 
-| Package | What it is |
-| --- | --- |
-| [`@noctcore/uploads`](packages/uploads) | The core: policies, keys, grants, sniffing, sealing, sweeps, memory and local-disk stores, the clamd scanner, the conformance suite. No runtime dependencies. |
-| [`@noctcore/uploads-s3`](packages/uploads-s3) | The S3 store with `aws`, `r2` and `rustfs` profiles (and `s3rver` for local development), each declaring the presigned bind the store enforces. |
-| [`@noctcore/uploads-redis`](packages/uploads-redis) | The Redis grant store. |
-| [`@noctcore/uploads-nestjs`](packages/uploads-nestjs) | The NestJS module, the proxied upload route and the sweeps on `@noctcore/jobs`. |
+| Package | What it is | Peers |
+| --- | --- | --- |
+| [`@noctcore/uploads`](packages/uploads) | The core: policies, keys, grants, sniffing, sealing, sweeps, boot refusals, memory and local-disk stores (development only), the clamd scanner (`/clamd`) and the conformance suites (`/testing`). No runtime dependencies. | none |
+| [`@noctcore/uploads-s3`](packages/uploads-s3) | The S3 store with `aws`, `r2` and `rustfs` profiles (and `s3rver` for local development), each declaring the presigned bind the store enforces. | the AWS SDK v3 S3 packages |
+| [`@noctcore/uploads-redis`](packages/uploads-redis) | The Redis grant store: written once, spent with one `GETDEL`. | `ioredis` |
+| [`@noctcore/uploads-nestjs`](packages/uploads-nestjs) | The NestJS module, the proxied upload route (CSRF left on) and the sweeps on `@noctcore/jobs` (`/sweeps`). | `@nestjs/common`, `@nestjs/core`, optionally `@noctcore/jobs` |
+
+[`examples/basic`](examples/basic) is a NestJS app on `@noctcore/auth` with both upload shapes,
+runnable against the Docker rig.
+
+## Quick start
+
+```ts
+import { createUploads, definePolicy, mib } from '@noctcore/uploads';
+import { clamd } from '@noctcore/uploads/clamd';
+import { redisGrantStore } from '@noctcore/uploads-redis';
+import { createS3Client, s3Store } from '@noctcore/uploads-s3';
+
+const avatar = definePolicy('avatar', {
+  prefix: 'avatars', // keys are avatars/<scope>/<uuid>.<ext>, never a filename
+  types: { 'image/png': 'sniffed', 'image/jpeg': 'sniffed' },
+  maxBytes: mib(5), // required: there is no default size
+  shapes: ['presigned'], // the browser uploads straight to the bucket
+  scan: 'required',
+});
+
+// Refuses to start on an unsafe setup: a public bucket, no lifecycle rule on stage/, ...
+const uploads = await createUploads({
+  environment: 'production',
+  store: s3Store({ client: createS3Client({ profile: 'aws', region, credentials }), bucket, profile: 'aws' }),
+  grants: redisGrantStore(redis),
+  fence: { read: (userId) => auth.context.sessions.readEpoch(userId) },
+  scanner: clamd({ host: 'clamd', port: 3310, streamMaxBytes: mib(25) }),
+  policies: [avatar],
+});
+
+// In an authorized handler: the app decides who and which scope.
+const intent = await uploads.intent(avatar, { principalId: user.id, scope: user.id, size, type, md5 });
+if (!intent.ok) return refuse(intent.reason); // 'size' | 'type' | 'md5'
+// The browser uploads with intent.upload, then:
+const result = await uploads.commit(avatar, { grant: intent.grant, principalId: user.id });
+// { ok: true, key, size, type, sha256 } or { ok: false, reason }
+```
+
+The whole walk, the NestJS route and the sweeps are in
+[Getting started](https://noctcore.github.io/uploads/build/getting-started/); every attack the
+package stops, with its test, is in [the attack table](https://noctcore.github.io/uploads/learn/attacks/).
 
 ## Docs
 
