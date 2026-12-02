@@ -1,8 +1,7 @@
 {
   "name": "@noctcore/uploads-nestjs",
   "version": "0.0.0",
-  "private": true,
-  "description": "NestJS module for @noctcore/uploads: the proxied upload route with an exact length check, and the sweeps registered on @noctcore/jobs.",
+  "description": "NestJS module for @noctcore/uploads: one uploads service created at boot, the proxied upload route with an exact length check and CSRF left on, and the sweeps registered on @noctcore/jobs.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -17,6 +16,16 @@
       "require": {
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
+      }
+    },
+    "./sweeps": {
+      "import": {
+        "types": "./dist/sweeps.d.ts",
+        "default": "./dist/sweeps.js"
+      },
+      "require": {
+        "types": "./dist/sweeps.d.cts",
+        "default": "./dist/sweeps.cjs"
       }
     },
     "./package.json": "./package.json"
@@ -50,7 +59,8 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts --passWithNoTests"
   },
   "dependencies": {
     "@noctcore/uploads": "0.0.0"
@@ -58,8 +68,15 @@
   "devDependencies": {
     "@nestjs/common": "12.5.1",
     "@nestjs/core": "12.5.1",
+    "@nestjs/platform-express": "12.5.1",
+    "@nestjs/testing": "12.5.1",
+    "@noctcore/jobs": "0.1.0",
+    "@types/express": "5.0.6",
     "@types/node": "^22.20.5",
     "@vitest/coverage-v8": "^5.1.0",
+    "bullmq": "6.7.6",
+    "express": "5.3.0",
+    "ioredis": "5.11.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
     "tsup": "^9.0.0",
