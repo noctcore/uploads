@@ -97,6 +97,11 @@ time: when `retryable` is true the grant still works (it was never spent, or it 
 because nothing was sealed) and the client can send the same request again. The cause is logged,
 never sent. Every call's refusals and throws are in [Errors and refusals](../../reference/errors/).
 
+If `accepted` throws, the upload is already sealed: the client gets a 500 (`internal`), the grant is
+spent, and the sealed object is left in the bucket until the orphan reconciler finds it after its
+age floor (see [Sweeps](../sweeps/)). Keep `accepted` small and retry-safe, or catch your own
+failure and answer with it.
+
 Override `allow` and `accepted`, never `upload` (the method that carries the route). Express is the
 supported platform in 0.x: Fastify answers an unknown content type with 415 before any route runs.
 
