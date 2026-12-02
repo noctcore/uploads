@@ -1,8 +1,8 @@
 # @noctcore/uploads-s3
 
 > [!WARNING]
-> **Pre-production, 0.x.** Nothing here is released or stable yet. The API will change between minor
-> versions; pin an exact version once it is published.
+> **Pre-production, 0.x.** 0.1.0 is on npm, but nothing here is stable yet. The API will change
+> between minor versions before 1.0; pin an exact version.
 
 The S3 object store for `@noctcore/uploads`. Each profile declares the strongest presigned bind its
 store enforces, so the core refuses at boot what the store cannot back.
