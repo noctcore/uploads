@@ -8,7 +8,7 @@
  * case-insensitive disk would merge (`Alice` and `alice`) and Windows device
  * names (`CON`, `nul.txt`).
  *
- * What it guarantees, and how:
+ * What holds:
  *
  * - Keys never become paths. Every object is one flat file in `objects/`
  *   named by the lowercase hex SHA-256 of its key, and the key itself is kept
@@ -20,19 +20,19 @@
  * - Files are opened with `O_NOFOLLOW` where the platform has it, a symlink in
  *   `objects/` is never read or listed, and a rename replaces a planted
  *   symlink instead of following it.
- * - `objects/` and `tmp/` must be plain directories under the real root with
- *   the device and inode first seen; this is checked before every operation
- *   and again around every path lookup. After a write is renamed into place,
- *   the path must name the inode that was written; before a read, the opened
- *   file must be the one the path names. A write that landed anywhere else
- *   (a process with write access to the root swapped a directory for a
- *   symlink mid-call) is emptied through its open handle, removed where it
- *   can be found, and refused, so no bytes stay outside the root.
+ * - The store detects and refuses the directory swaps it observes:
+ *   `objects/` and `tmp/` must stay plain directories with the device and
+ *   inode first seen, a written file must be found where it was renamed to,
+ *   and a read must open the file its path names. Each failure is an
+ *   `UploadsUsageError`.
  *
- * What it does not guarantee: Node has no `openat` or `renameat` to pin a
- * directory, so a process that can write to the store root can still make a
- * call fail, leave an empty file behind, or make a delete miss. That is
- * acceptable for a development store; production uses a real bucket.
+ * What does NOT hold: the store does not defend against another process with
+ * write access to the store root. Node has no `openat` or `renameat`, so a
+ * path check can see the real directory before and after a rename while the
+ * rename itself went through a swapped one: bytes may land outside the root,
+ * and a write may be reported as done and then be missing. That is outside
+ * this store's job. It is a development store, and production refuses it at
+ * boot; production uses a real bucket.
  *
  * Each file is a fixed 4096-byte header (the key, the content ETag and type)
  * followed by the bytes, written to a temp file and renamed into place, so a
@@ -198,7 +198,11 @@ export class LocalDiskStore implements ObjectStore {
     const ids = { objects: '', tmp: '' };
 
     for (const dir of ['objects', 'tmp'] as const) {
-      const info = await lstat(join(this.realRoot, dir));
+      const info = await lstat(join(this.realRoot, dir)).catch((error: unknown) => {
+        if (!isMissing(error)) throw error;
+
+        throw new UploadsUsageError(`local store ${dir} directory is missing`, { cause: error });
+      });
 
       if (!info.isDirectory() || info.isSymbolicLink())
         throw new UploadsUsageError(`local store ${dir} directory is not a plain directory`);
@@ -212,6 +216,32 @@ export class LocalDiskStore implements ObjectStore {
     this.dirIds ??= ids;
 
     return { objects: join(this.realRoot, 'objects'), tmp: join(this.realRoot, 'tmp') };
+  }
+
+  /**
+   * The error to throw for a failed write: the store's own refusal when its
+   * directories were swapped or replaced, so a swap surfaces as the
+   * documented `UploadsUsageError` and not a stray ENOENT. A path the store
+   * itself just created or checked going missing (a temp file, `tmp/`,
+   * `objects/`) means a directory moved during the call, even when it is
+   * back by the time this runs.
+   */
+  private async refusalFor(error: unknown): Promise<unknown> {
+    if (error instanceof UploadsUsageError) return error;
+
+    if (isMissing(error)) {
+      return new UploadsUsageError('local store directory moved during the call', {
+        cause: error,
+      });
+    }
+
+    try {
+      await this.base();
+    } catch (refusal) {
+      if (refusal instanceof UploadsUsageError) return refusal;
+    }
+
+    return error;
   }
 
   /** The path of a key's file. The key is validated; it never becomes part of the path. */
@@ -346,14 +376,23 @@ export class LocalDiskStore implements ObjectStore {
     contentType: string,
     etag: string | null,
   ): Promise<Written> {
-    const { tmp } = await this.base();
-    const path = join(tmp, randomUUID());
+    let path: string;
+    let handle: FileHandle;
 
-    const handle = await open(
-      path,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW,
-      0o600,
-    );
+    try {
+      const { tmp } = await this.base();
+
+      path = join(tmp, randomUUID());
+
+      handle = await open(
+        path,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW,
+        0o600,
+      );
+    } catch (error) {
+      body.destroy();
+      throw await this.refusalFor(error);
+    }
 
     const md5 = createHash('md5');
     let written = 0;
@@ -385,7 +424,7 @@ export class LocalDiskStore implements ObjectStore {
       body.destroy();
       await neutralize(handle);
       await rm(path, { force: true });
-      throw error;
+      throw await this.refusalFor(error);
     }
   }
 
@@ -413,7 +452,7 @@ export class LocalDiskStore implements ObjectStore {
     } catch (error) {
       await neutralize(handle);
       await rm(written.path, { force: true });
-      throw error;
+      throw await this.refusalFor(error);
     }
 
     throw new UploadsUsageError('object write landed outside the store root');
@@ -432,11 +471,17 @@ export class LocalDiskStore implements ObjectStore {
       throw new Error(`object of ${options.length} bytes is above the store limit`);
     }
 
-    const written = await this.writeTemp(key, body, options.length, options.contentType, null);
+    try {
+      const written = await this.writeTemp(key, body, options.length, options.contentType, null);
 
-    await this.place(written, key);
+      await this.place(written, key);
 
-    return { etag: written.etag };
+      return { etag: written.etag };
+    } catch (error) {
+      // Whatever failed, the caller's body is not left open.
+      body.destroy();
+      throw error;
+    }
   }
 
   async copy(
@@ -458,17 +503,24 @@ export class LocalDiskStore implements ObjectStore {
 
     const stream = object.handle.createReadStream({ start: HEADER_BYTES, autoClose: true });
 
-    const written = await this.writeTemp(
-      to,
-      stream,
-      object.size,
-      options.contentType,
-      object.header.etag,
-    );
+    try {
+      const written = await this.writeTemp(
+        to,
+        stream,
+        object.size,
+        options.contentType,
+        object.header.etag,
+      );
 
-    await this.place(written, to);
+      await this.place(written, to);
 
-    return { etag: written.etag };
+      return { etag: written.etag };
+    } finally {
+      // The source handle is closed however the copy ended, even when the
+      // temp file could not be opened (EMFILE, ENOSPC, a refused directory).
+      stream.destroy();
+      await object.handle.close().catch(() => undefined);
+    }
   }
 
   async delete(key: string): Promise<void> {
