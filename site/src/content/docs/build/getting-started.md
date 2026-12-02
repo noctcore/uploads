@@ -3,9 +3,9 @@ title: Getting started
 description: The four packages, what to install, and a first upload from policy to download.
 ---
 
-Nothing is published yet (0.x, pre-release); the commands below are what installing will look like.
-To try it today, run [`examples/basic`](https://github.com/noctcore/uploads/tree/main/examples/basic)
-from a clone.
+0.1.0 is on npm. It is still 0.x, so the API can change between minor versions; pin an exact
+version. To see it run end to end, start
+[`examples/basic`](https://github.com/noctcore/uploads/tree/main/examples/basic) from a clone.
 
 ## The packages
 
