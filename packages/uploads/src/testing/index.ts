@@ -19,6 +19,7 @@ export {
   objectStoreConformance,
   type ObjectStoreConformanceContext,
   type PresignedSendInput,
+  type SkippableConformance,
 } from './object-store-conformance';
 export {
   bumpableFence,
