@@ -1,0 +1,95 @@
+---
+title: Sweeps
+description: The staged sweep and the orphan reconciler, on @noctcore/jobs or any scheduler.
+---
+
+Two kinds of bytes outlive their request: staged objects nobody committed, and sealed objects whose
+row was never written (a crash between the commit and your database write). Two sweeps clean them
+up. Both are plain functions on the uploads instance; `@noctcore/uploads-nestjs/sweeps` registers
+them on `@noctcore/jobs`.
+
+## The staged sweep
+
+`uploads.sweepStaged({ limit })` deletes objects under `stage/` older than the longest grant TTL
+plus one hour. It looks at up to `limit` keys per run (default 1000) and continues where the
+previous run stopped, so young objects at the front of the prefix never hide old ones behind them.
+
+It backs up the bucket's lifecycle rule on `stage/`; it does not replace it. Production refuses to
+boot without that rule (or `lifecycle: 'external'` written out). An AWS rule:
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "expire-staged-uploads",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "stage/" },
+      "Expiration": { "Days": 1 }
+    }
+  ]
+}
+```
+
+## The orphan reconciler
+
+`uploads.reconcile(policy, { claimIndex, armed })` lists the policy's prefix, asks your
+`ClaimIndex` which keys your rows hold (in batches of 500), and treats the rest as orphans:
+
+```ts
+const avatarClaims: ClaimIndex = {
+  claimed: async (keys) => {
+    const rows = await db.user.findMany({ where: { avatarKey: { in: [...keys] } }, select: { avatarKey: true } });
+
+    return new Set(rows.map((row) => row.avatarKey));
+  },
+};
+```
+
+What it never deletes:
+
+- objects younger than the age floor (default 24 hours; boot refuses a floor below 12 times the
+  longest grant TTL);
+- objects without a last-modified date;
+- objects written before your newest database restore plus one hour, when you pass
+  `orphans.restoreMarker`;
+- keys the package did not build (counted as `foreign`);
+- anything at all until `armed: true`. Run it report-only first and arm it when the counts look
+  right.
+
+It deletes at most 200 objects per scope per run and lists at most 50,000 (`orphans.deleteCapPerScope`,
+`orphans.scanCap`), and reports `truncated` when it stopped early. Every run returns its counts
+(`listed`, `claimed`, `orphans`, `young`, `undated`, `preRestore`, `foreign`, `capped`, `deleted`,
+`failed`) for your metrics.
+
+## On @noctcore/jobs
+
+```ts
+import { UploadsSweepsModule } from '@noctcore/uploads-nestjs/sweeps';
+
+UploadsSweepsModule.register({
+  imports: [UsersModule], // exports the AvatarClaims provider
+  staged: { schedule: { every: '30m' } }, // default every hour; false leaves it out
+  orphans: [
+    { policy: avatar, claimIndex: AvatarClaims, armed: false }, // default daily 03:30 UTC
+  ],
+});
+```
+
+| Sweep | Runs | Default schedule |
+| --- | --- | --- |
+| `uploads.staged` | `sweepStaged({ limit })` | `{ every: '1h' }` |
+| `uploads.orphans.<policy>` | `reconcile(policy, { claimIndex, armed })` | `{ cron: '30 3 * * *', tz: 'UTC' }` |
+
+A jobs sweep runs once per tick across every replica, and a failed tick is counted and retried at
+the next one, so there is no hand-written lock. Each tick logs its counts through Nest's `Logger`
+and returns them as the job's result. The module refuses a policy `UploadsModule` does not know, the
+same policy twice, and a `claimIndex` provider that is not a `ClaimIndex`.
+
+## Without jobs
+
+Call the functions from whatever runs your scheduled work, on one replica at a time:
+
+```ts
+await uploads.sweepStaged();
+await uploads.reconcile(avatar, { claimIndex: avatarClaims, armed: true });
+```
