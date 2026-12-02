@@ -20,9 +20,11 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { GetBucketVersioningCommand } from '@aws-sdk/client-s3';
 import { objectStoreConformance, type ConformanceCase } from '@noctcore/uploads/testing';
 
 import { createS3Client, s3Store, type PresignBind, type S3Profile } from '../src';
+import { codeOf, statusOf } from '../src/errors';
 import { fetchDownload, raw, sendPresigned } from '../tests/support/http-client';
 import { signedPutCases } from '../tests/support/signed-put-cases';
 
@@ -43,16 +45,18 @@ const endpoint = process.env['PROBE_ENDPOINT'];
 const presign = process.env['PROBE_PRESIGN'] as PresignBind | undefined;
 const prefix = `store-probe-${randomUUID().slice(0, 8)}`;
 
+const client = createS3Client({
+  profile,
+  region: process.env['PROBE_REGION'] ?? (profile === 'r2' ? 'auto' : 'us-east-1'),
+  ...(endpoint === undefined || endpoint === '' ? {} : { endpoint }),
+  credentials: {
+    accessKeyId: required('PROBE_ACCESS_KEY_ID'),
+    secretAccessKey: required('PROBE_SECRET_ACCESS_KEY'),
+  },
+});
+
 const store = s3Store({
-  client: createS3Client({
-    profile,
-    region: process.env['PROBE_REGION'] ?? (profile === 'r2' ? 'auto' : 'us-east-1'),
-    ...(endpoint === undefined || endpoint === '' ? {} : { endpoint }),
-    credentials: {
-      accessKeyId: required('PROBE_ACCESS_KEY_ID'),
-      secretAccessKey: required('PROBE_SECRET_ACCESS_KEY'),
-    },
-  }),
+  client,
   bucket,
   profile,
   ...(presign === undefined ? {} : { presign }),
@@ -100,6 +104,19 @@ for (const testCase of cases) {
     failed += 1;
     console.log(`FAIL  ${testCase.name}:`, error);
   }
+}
+
+// inspect() reads the versioning status on every call; a store that answers
+// it with an error (a 501, a 403) makes stageExpiration unreadable whenever a
+// lifecycle rule could cover stage/. Record the raw answer.
+try {
+  const versioning = await client.send(new GetBucketVersioningCommand({ Bucket: bucket }));
+
+  console.log(`GetBucketVersioning: Status ${versioning.Status ?? '(none: never versioned)'}`);
+} catch (error) {
+  console.log(
+    `GetBucketVersioning: HTTP ${statusOf(error) ?? 'no response'} ${codeOf(error) ?? ''}`.trimEnd(),
+  );
 }
 
 try {

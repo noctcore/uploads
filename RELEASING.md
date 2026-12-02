@@ -134,8 +134,15 @@ upload. It is the same code CI runs against RustFS (`packages/uploads-s3/scripts
    It also prints what `inspect()` reads from R2 (`stageExpiration`, `publicAccess`); R2 does not
    implement every bucket API, so expect `unreadable` where it does not answer, and set
    `lifecycle: 'external'` or `bucketAccess: 'private-asserted'` accordingly.
-4. Paste the whole output into the release PR (or the issue tracking 0.1.0): the line
-   `store probe: <n> passed, 0 failed`, every `FAIL` line if there are any, and the `inspect` line.
+4. Record R2's answer to `GetBucketVersioning`: the probe prints it as its own line
+   (`GetBucketVersioning: Status ...`, or `GetBucketVersioning: HTTP <status> <code>`). `inspect()`
+   calls it on every boot check. If R2 answers with an error (a 501 `NotImplemented`, say), every R2
+   bucket with a `stage/` expiration rule reports `stageExpiration: 'unreadable'`, and production
+   boot needs `lifecycle: 'external'` on the `r2` profile until that changes; note it in the
+   release PR and in the stores page.
+5. Paste the whole output into the release PR (or the issue tracking 0.1.0): the line
+   `store probe: <n> passed, 0 failed`, every `FAIL` line if there are any, the
+   `GetBucketVersioning` line and the `inspect` line.
    Any `FAIL` blocks the release of the `r2` profile. Delete the bucket and the token afterwards;
    the probe already deletes what it wrote (`store-probe-<id>/`).
 
