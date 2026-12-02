@@ -231,7 +231,11 @@ export function objectStoreConformance(
         assert.equal(head.size, body.length);
         assert.equal(head.etag, written.etag);
         assert.equal(head.contentType, 'text/plain');
-        assert.ok(head.lastModified === null || head.lastModified instanceof Date);
+
+        assert.ok(
+          head.lastModified === null ||
+            (head.lastModified instanceof Date && !Number.isNaN(head.lastModified.getTime())),
+        );
 
         const stream = await store.open(target, head.etag);
 
