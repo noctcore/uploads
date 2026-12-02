@@ -29,8 +29,8 @@
 <a id="status"></a>
 
 > [!WARNING]
-> **Pre-production, 0.x.** Nothing is released and nothing here is stable. The API will change
-> between minor versions; pin an exact version once the first one is published.
+> **Pre-production, 0.x.** 0.1.0 of all four packages is on npm, but nothing here is stable yet.
+> The API will change between minor versions before 1.0; pin an exact version.
 
 ## What it is
 
