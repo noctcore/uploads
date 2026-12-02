@@ -16,7 +16,57 @@
 }
 
 ## runtime exports
+DEFAULT_CONNECTION_TIMEOUT_MS
+DEFAULT_SOCKET_TIMEOUT_MS
+S3ObjectStore
+S3_SINGLE_PUT_LIMIT
+SIGNED_PUT_HEADERS
+createS3Client
+profileCapabilities
+s3Store
 
 ## declarations
+createS3Client [function]: (options: S3ClientOptions) => S3Client
+DEFAULT_CONNECTION_TIMEOUT_MS [const]: 5000
+DEFAULT_SOCKET_TIMEOUT_MS [const]: 60000
+PresignBind [type] = 'post-policy' | 'signed-put'
+profileCapabilities [function]: (profile: S3Profile, options?: { readonly presign?: PresignBind; readonly maxObjectBytes?: number; }) => StoreCapabilities
+S3_SINGLE_PUT_LIMIT [const]: number
+S3ClientOptions [interface]
+    readonly connectionTimeoutMs?: number
+    readonly credentials: NonNullable<S3ClientConfig['credentials']>
+    readonly endpoint?: string
+    readonly forcePathStyle?: boolean
+    readonly profile: S3Profile
+    readonly region: string
+    readonly socketTimeoutMs?: number
+S3ObjectStore [class]
+    (new) (options: S3StoreOptions): S3ObjectStore
+    copy(from: string, to: string, options: CopyOptions): Promise<{ readonly etag: string; } | 'changed'>
+    delete(key: string): Promise<void>
+    deletePrefix(prefix: string): Promise<number>
+    downloadUrl(key: string, pins: DownloadPins): Promise<string>
+    head(key: string): Promise<ObjectHead | null>
+    inspect(stagePrefix: string): Promise<BucketReport>
+    list(prefix: string, limit: number, startAfter?: string): Promise<Listing>
+    open(key: string, ifMatch: string): Promise<Readable | 'changed'>
+    presign(request: PresignRequest): Promise<PresignedUpload>
+    private getPinned
+    private policyIsPublic
+    private readonly bucket
+    private readonly client
+    private readonly profile
+    putStream(key: string, body: Readable, options: PutOptions): Promise<{ readonly etag: string; }>
+    readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
+    readonly capabilities: StoreCapabilities
+S3Profile [type] = 'aws' | 'r2' | 'rustfs' | 's3rver'
+s3Store [function]: (options: S3StoreOptions) => S3ObjectStore
+S3StoreOptions [interface]
+    readonly bucket: string
+    readonly client: S3Client
+    readonly maxObjectBytes?: number
+    readonly presign?: PresignBind
+    readonly profile: S3Profile
+SIGNED_PUT_HEADERS [const]: ReadonlyArray<string>
 
 ## types reached through the exports (not exported by name)
