@@ -92,6 +92,8 @@ describe('outages throw UploadsUnavailableError, never a raw error', () => {
 
     for (const call of [
       r.uploads.openDownload(r.avatar, key),
+      r.uploads.stat(r.avatar, key),
+      r.uploads.delete(r.avatar, key),
       r.uploads.purgeScope(r.avatar, 'user-1'),
       r.uploads.sweepStaged(),
     ]) {

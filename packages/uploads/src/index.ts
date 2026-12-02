@@ -19,6 +19,7 @@ export type {
   ReceiveResult,
   Uploads,
   UploadsConfig,
+  UploadStat,
 } from './uploads';
 export type { Accepted, CommitRefusal, CommitResult, Refused } from './seal';
 export type { Environment, OrphanOptions } from './boot';

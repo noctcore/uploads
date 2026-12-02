@@ -45,7 +45,7 @@ const result = await uploads.commit(avatar, { grant: intent.grant, principalId: 
 - **Sniff and scan**: a 64-byte signature table (no decoding, no dependency) and a fail-closed
   scanner port with a clamd INSTREAM client at `@noctcore/uploads/clamd`.
 - **Keys**: built only by the package; `uploads.parseKey(policy, key)?.ownedBy(scope)` is the only
-  way to accept one back, and the only key `downloadUrl` and `openDownload` take. The owned-key
+  way to accept one back, and the only key `downloadUrl`, `openDownload`, `stat` and `delete` take. The owned-key
   mark lives in the module instance, so load the package once: if one part of an app `import`s it
   (ESM build) and another `require`s it (CJS build), a key made by one copy is refused by the
   other. That fails closed (a download throws), never open.
