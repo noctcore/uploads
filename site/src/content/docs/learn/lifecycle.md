@@ -27,10 +27,18 @@ Two ways to get bytes to the staging key:
 ## 3. Commit
 
 Committing spends the grant, then seals: the staged object is copied to a server-minted final key
-with an ETag condition, the staging key is deleted, and the checks run on the sealed copy, every
-read pinned to the ETag. A presigned grant stays usable until it expires, so the staged bytes can
-change mid-check; the sealed copy cannot. Any refusal deletes the sealed key and returns a typed
-reason.
+with an ETag condition, and the checks run on the sealed copy, every read pinned to the ETag. A
+presigned grant stays usable until it expires, so the staged bytes can change mid-check; the
+sealed copy cannot. The staged object lives until the verdict: it is deleted on an acceptance and
+on any refusal, which also deletes the sealed key and returns a typed reason.
+
+Two cases put the grant back with its remaining TTL, because nothing was sealed: `missing` (the
+client committed before its upload finished) and an outage (a store, Redis, fence or scanner
+failure throws `UploadsUnavailableError`; the sealed copy is deleted and the staged object kept for
+the retry). The retry runs every check again on a new sealed copy, so a grant still attaches at
+most once. A staged object nobody retries is removed by the bucket's expiration rule and
+`sweepStaged`, as an abandoned upload is. What throws and what refuses, call by call, is in
+[Errors and refusals](../../reference/errors/).
 
 ## 4. Claimed
 

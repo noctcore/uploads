@@ -83,10 +83,19 @@ reading the rest of a body nobody wants:
 | `expired` (unknown, spent, expired or revoked grant) | 403 |
 | `size`, `type`, `signature`, `missing`, `infected` | 422 |
 | `changed` | 409 |
-| `scan_unavailable` | 503 |
+| a refusal reason added in a later minor | 422 (`DEFAULT_REFUSAL_STATUS`) |
+| `unavailable` (a port is down: store, Redis, fence or scanner) | 503 |
 | `rate_limited` | 429 |
 | `not_found` | 404 |
 | `body_consumed` | 500 |
+| `internal` (a hook of yours or a bug threw) | 500 |
+
+The refusal rows are `REFUSAL_STATUS`; `refusalStatus(reason)` reads it with the default, so a
+reason added to the union in a minor answers 422 instead of breaking the route. An
+`UploadsUnavailableError` answers 503 with `{ error: { code: 'unavailable', retryable } }`, every
+time: when `retryable` is true the grant still works (it was never spent, or it was put back
+because nothing was sealed) and the client can send the same request again. The cause is logged,
+never sent. Every call's refusals and throws are in [Errors and refusals](../../reference/errors/).
 
 Override `allow` and `accepted`, never `upload` (the method that carries the route). Express is the
 supported platform in 0.x: Fastify answers an unknown content type with 415 before any route runs.
