@@ -1,0 +1,69 @@
+// U6: IDOR, attaching or deleting another user's object by naming its key.
+//
+// An endpoint that takes `{ key }` from the client and checks only that the
+// key exists lets any user point their profile at, or delete, someone else's
+// file.
+//
+// Stopped by: keys.ts `parseKey(...).ownedBy(scope)` (exact key shape, then
+//   the owner check) and uploads.ts (a grant is bound to its principal and
+//   scope; another principal's commit burns it).
+// Learn: The attack table, U6 (/uploads/learn/attacks/#u6)
+import { describe, expect, it } from 'vitest';
+
+import { PNG, presignedUpload, rig } from '../support';
+
+describe('U6 foreign-key-refused-on-attach-and-delete', () => {
+  it("parseKey(...).ownedBy refuses another scope's key and every malformed key", async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+    const result = await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' });
+    const key = result.ok ? result.key : '';
+
+    expect(r.uploads.parseKey(r.avatar, key)?.ownedBy('user-1')?.key).toBe(key);
+    expect(r.uploads.parseKey(r.avatar, key)?.ownedBy('user-2')).toBeNull();
+
+    for (const hostile of [
+      `${key}/../other.png`,
+      key.replace('avatars/', 'docs/'),
+      key.replace('.png', '.svg'),
+      `/${key}`,
+      `${key} `,
+      'stage/avatar/user-1/00000000-0000-4000-8000-000000000000',
+      'avatars/user-1/../../etc/passwd',
+      null,
+      42,
+    ]) {
+      expect(r.uploads.parseKey(r.avatar, hostile)).toBeNull();
+    }
+  });
+
+  it('refuses a commit by another principal, burns the grant and deletes the staged bytes', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+
+    expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-2' })).toEqual({
+      ok: false,
+      reason: 'expired',
+    });
+
+    expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toEqual({
+      ok: false,
+      reason: 'expired',
+    });
+
+    expect(r.store.keys()).toEqual([]);
+  });
+
+  it('purgeScope deletes only the named scope', async () => {
+    const r = await rig();
+
+    for (const user of ['user-1', 'user-10']) {
+      const grant = await presignedUpload(r, PNG, { principalId: user, scope: user });
+
+      await r.uploads.commit(r.avatar, { grant, principalId: user });
+    }
+
+    expect(await r.uploads.purgeScope(r.avatar, 'user-1')).toBe(1);
+    expect(r.store.keys().every((key) => key.startsWith('avatars/user-10/'))).toBe(true);
+  });
+});
