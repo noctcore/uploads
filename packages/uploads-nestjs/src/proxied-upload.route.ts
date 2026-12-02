@@ -17,7 +17,8 @@
  *   body either.
  * - A refused request whose body is drained anyway. Every refusal answers
  *   with `Connection: close`, so Node closes the socket instead of reading the
- *   rest of a body nobody wants.
+ *   rest of a body nobody wants. A hook or the grant store that throws is
+ *   answered the same way, 500 `internal`.
  *
  * Length, type and grant checks are the core's (`Uploads.receive`): an exact
  * `Content-Length` equal to the declared size, no `Transfer-Encoding`, the
@@ -132,6 +133,28 @@ export abstract class ProxiedUploadRoute {
 
     if (policy === undefined) return refuse(response, 404, 'not_found');
 
+    try {
+      await this.handle(policy, grant, request, response);
+    } catch (error) {
+      // A throw from allow, receive (the grant store unreachable, say) or
+      // accepted: answer like any other refusal, with Connection: close, so
+      // the body is not drained. The error is logged, never sent.
+      this.logger.error('The upload route failed', {
+        policy: policy.name,
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      if (response.headersSent) response.destroy();
+      else refuse(response, 500, 'internal');
+    }
+  }
+
+  private async handle(
+    policy: Policy,
+    grant: string,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
     if (!(await this.allow(request, policy))) return refuse(response, 429, 'rate_limited');
 
     const contentType = header(request, 'content-type');
