@@ -215,6 +215,41 @@ describe('clamd scanner', () => {
     });
   });
 
+  it('does not believe stream: OK without its NUL, cut off by a close or a reset', async () => {
+    const closed = await fakeClamd((socket, received) => {
+      socket.on('data', () => {
+        if (payloadOf(received()) !== null) socket.end('stream: OK');
+      });
+    });
+
+    const reset = await fakeClamd((socket, received) => {
+      socket.on('data', () => {
+        if (payloadOf(received()) === null) return;
+
+        socket.write('stream: OK', () => socket.resetAndDestroy());
+      });
+    });
+
+    for (const port of [closed, reset]) {
+      expect(await scanner(port).scan(source('hello'), { maxBytes: 1000 })).toEqual({
+        kind: 'unavailable',
+        reason: 'connection_closed',
+      });
+    }
+  });
+
+  it('gives up on a reply longer than 4 KiB that never ends instead of buffering it', async () => {
+    const port = await fakeClamd((socket, received) => {
+      socket.on('data', () => {
+        if (payloadOf(received()) !== null) socket.write('A'.repeat(5000));
+      });
+    });
+
+    expect(
+      await scanner(port, { idleTimeoutMs: 2000 }).scan(source('hello'), { maxBytes: 1000 }),
+    ).toEqual({ kind: 'unavailable', reason: 'unexpected_reply' });
+  });
+
   it('refuses a source that errors (source_error) and one that stalls (source_stalled)', async () => {
     const port = await fakeClamd(realistic);
 
@@ -281,6 +316,16 @@ describe('parseClamdReply', () => {
 
     expect(parseClamdReply('')).toEqual({ kind: 'unavailable', reason: 'connection_closed' });
     expect(parseClamdReply('Some ERROR')).toEqual({ kind: 'unavailable', reason: 'scanner_error' });
+
+    expect(parseClamdReply('stream: OK')).toEqual({
+      kind: 'unavailable',
+      reason: 'connection_closed',
+    });
+
+    expect(parseClamdReply('stream: OK\0stream: OK')).toEqual({
+      kind: 'unavailable',
+      reason: 'unexpected_reply',
+    });
 
     expect(parseClamdReply('stream: OK extra')).toEqual({
       kind: 'unavailable',

@@ -62,12 +62,21 @@ function sanitizeSignature(raw: string): string {
   return cleaned === '' ? 'unknown' : cleaned;
 }
 
-/** Turn one clamd INSTREAM reply into a verdict. Anything unrecognised refuses. */
+/**
+ * Turn one clamd INSTREAM reply into a verdict. Anything unrecognised refuses,
+ * and `clean` is believed only from a reply that ends with its NUL terminator:
+ * `stream: OK` cut off by a reset or a close is not an answer.
+ */
 export function parseClamdReply(reply: string): ScanVerdict {
-  const text = reply.replace(/\0+$/u, '').trim();
+  const end = reply.indexOf('\0');
+  const terminated = end !== -1 && reply.slice(end).replace(/\0/gu, '') === '';
+  const text = (end === -1 ? reply : reply.slice(0, end)).trim();
 
   if (text === '') return unavailable('connection_closed');
-  if (text === 'stream: OK') return { kind: 'clean' };
+  if (text === 'stream: OK')
+    return terminated
+      ? { kind: 'clean' }
+      : unavailable(end === -1 ? 'connection_closed' : 'unexpected_reply');
 
   const found = /^stream: (.+) FOUND$/u.exec(text);
 
@@ -142,12 +151,13 @@ class ClamdConnection {
       finish({ kind: 'failed', reason: this.awaitingSource ? 'source_stalled' : 'timeout' }),
     );
 
+    // A reply is complete only at its NUL (the data handler settles then); an
+    // error or a close before it is a dropped connection, whatever came first.
     this.socket.on('error', () =>
-      finish(
-        reply === ''
-          ? { kind: 'failed', reason: isConnected ? 'connection_closed' : 'connect_failed' }
-          : { kind: 'reply', text: reply },
-      ),
+      finish({
+        kind: 'failed',
+        reason: isConnected ? 'connection_closed' : 'connect_failed',
+      }),
     );
 
     this.socket.on('data', (data: Buffer) => {
@@ -158,13 +168,7 @@ class ClamdConnection {
         finish({ kind: 'failed', reason: 'unexpected_reply' });
     });
 
-    this.socket.on('close', () =>
-      finish(
-        reply === ''
-          ? { kind: 'failed', reason: 'connection_closed' }
-          : { kind: 'reply', text: reply },
-      ),
-    );
+    this.socket.on('close', () => finish({ kind: 'failed', reason: 'connection_closed' }));
   }
 
   get isDone(): boolean {
@@ -319,5 +323,5 @@ export async function clamdPing(
 
   const end = await connection.ended;
 
-  return end.kind === 'reply' && end.text.replace(/\0+$/u, '').trim() === 'PONG';
+  return end.kind === 'reply' && end.text === 'PONG\0';
 }
