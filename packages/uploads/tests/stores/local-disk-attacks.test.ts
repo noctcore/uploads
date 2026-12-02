@@ -327,6 +327,25 @@ describe('local disk store releases what it was given on failure', () => {
     expect(body.destroyed).toBe(true);
   });
 
+  it('reports a missing path or a Windows lock error on its own directories as the store refusal', async () => {
+    await put('w/first.txt');
+
+    const internals = store as unknown as { refusalFor(error: unknown): Promise<unknown> };
+
+    for (const code of ['ENOENT', 'EPERM', 'EACCES', 'EBUSY']) {
+      const cause = Object.assign(new Error(`${code}: open tmp/x`), { code });
+      const refusal = await internals.refusalFor(cause);
+
+      expect(refusal).toBeInstanceOf(UploadsUsageError);
+      expect((refusal as Error).cause).toBe(cause);
+    }
+
+    // Anything else stays what it was.
+    const other = Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' });
+
+    expect(await internals.refusalFor(other)).toBe(other);
+  });
+
   it('putStream destroys the body and refuses with the store error when tmp/ was replaced', async () => {
     await put('t/first.txt');
 

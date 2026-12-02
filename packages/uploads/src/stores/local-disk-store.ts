@@ -159,6 +159,12 @@ async function neutralize(handle: FileHandle): Promise<void> {
   }
 }
 
+function isLocked(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+
+  return code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
+}
+
 function isMissing(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
 
@@ -233,6 +239,17 @@ export class LocalDiskStore implements ObjectStore {
       return new UploadsUsageError('local store directory moved during the call', {
         cause: error,
       });
+    }
+
+    // Windows answers a directory that is being renamed with a lock error
+    // instead of ENOENT. The cause cannot be told apart from a real
+    // permission problem on the store's own directory, so the message names
+    // both and the original error is kept as the cause.
+    if (isLocked(error)) {
+      return new UploadsUsageError(
+        'local store directory was moved, locked or not writable during the call',
+        { cause: error },
+      );
     }
 
     try {
