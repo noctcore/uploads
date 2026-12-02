@@ -33,7 +33,7 @@ export interface StoreCapabilities {
   /**
    * How a browser upload is bound to the declared size and type:
    * - `post-policy`: a presigned POST whose policy pins `content-length-range`
-   *   to the exact size, `$key` and `$Content-Type` (AWS S3, MinIO).
+   *   to the exact size, `$key` and `$Content-Type` (AWS S3).
    * - `signed-put`: a presigned PUT that signs `content-length`,
    *   `content-type`, `content-md5` and `if-none-match: *` (Cloudflare R2 and
    *   stores without POST).
