@@ -138,6 +138,25 @@ describe('commit', () => {
     expect(r.audit.ofType('upload.committed')).toHaveLength(1);
   });
 
+  it("answers 'expired' for a grant past its expiry even when the grant store still holds it", async () => {
+    // A grant store that ignores the TTL (a Redis without expiry, a bug):
+    // the record's own expiresAt still ends the grant.
+    const lax = memoryGrantStore();
+    const create = lax.create.bind(lax);
+
+    lax.create = (id, record) => create(id, record, 365 * 24 * 60 * 60_000);
+
+    const r = await rig({ config: { grants: lax } });
+    const grant = await presignedUpload(r, PNG);
+
+    r.clock.advance(5 * 60_000 + 1);
+
+    expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toEqual({
+      ok: false,
+      reason: 'expired',
+    });
+  });
+
   it("answers 'missing' when nothing was uploaded", async () => {
     const r = await rig();
     const intent = await r.uploads.intent(r.avatar, avatarIntent(PNG));
