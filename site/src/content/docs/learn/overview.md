@@ -34,9 +34,10 @@ EXIF stripping. No fetch-by-URL import. Archives are never opened.
 
 ## Status
 
-0.x and not released yet. All four packages are built: the core (`@noctcore/uploads`), the S3 store
-(`@noctcore/uploads-s3`), the Redis grant store (`@noctcore/uploads-redis`) and the NestJS module
-(`@noctcore/uploads-nestjs`), with a runnable app in
+0.x: 0.1.0 of all four packages is on npm, and the API can still change before 1.0. The
+packages: the core (`@noctcore/uploads`), the S3 store (`@noctcore/uploads-s3`), the Redis grant
+store (`@noctcore/uploads-redis`) and the NestJS module (`@noctcore/uploads-nestjs`), with a
+runnable app in
 [`examples/basic`](https://github.com/noctcore/uploads/tree/main/examples/basic). Start with
 [Getting started](../../build/getting-started/); what the package defends against, and what it does
 not, is in [the threat model](../threat-model/).
