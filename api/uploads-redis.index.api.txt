@@ -16,7 +16,30 @@
 }
 
 ## runtime exports
+DEFAULT_GRANT_PREFIX
+MIN_REDIS_VERSION
+RedisGrantStore
+redisGrantStore
+redisVersionOf
 
 ## declarations
+DEFAULT_GRANT_PREFIX [const]: "uploads:grant:"
+MIN_REDIS_VERSION [const]: "6.2.0"
+RedisGrantStore [class]
+    (new) (redis: Client, options?: RedisGrantStoreOptions): RedisGrantStore
+    create(id: string, record: string, ttlMs: number): Promise<boolean>
+    private checked
+    private key
+    private readVersion
+    private readonly prefix
+    private readonly redis
+    readonly scope: "shared"
+    take(id: string): Promise<string | null>
+    verify(): Promise<void>
+redisGrantStore [function]: (redis: Client, options?: RedisGrantStoreOptions) => RedisGrantStore
+RedisGrantStoreOptions [interface]
+    readonly prefix?: string
+redisVersionOf [function]: (info: string) => [number, number, number] | null
 
 ## types reached through the exports (not exported by name)
+Client [type] = Redis | Cluster

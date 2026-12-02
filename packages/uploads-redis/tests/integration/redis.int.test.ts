@@ -1,0 +1,105 @@
+// The core's grant store conformance on real Redis, on the current release
+// and on 6.2 (the oldest with GETDEL), plus what the store keeps in Redis:
+// namespaced keys with a TTL, and never the grant secret.
+import {
+  createUploads,
+  definePolicy,
+  memoryObjectStore,
+  mib,
+  type Uploads,
+} from '@noctcore/uploads';
+import { grantStoreConformance, runConformance } from '@noctcore/uploads/testing';
+import { Redis } from 'ioredis';
+import { afterAll, describe, expect, it } from 'vitest';
+
+import { redisGrantStore } from '../../src';
+
+const REDIS_URL = process.env['REDIS_URL'];
+const REDIS_62_URL = process.env['REDIS_62_URL'];
+
+if (
+  process.env['UPLOADS_REQUIRE_SERVICES'] === '1' &&
+  (REDIS_URL === undefined || REDIS_62_URL === undefined)
+)
+  throw new Error('UPLOADS_REQUIRE_SERVICES=1 but REDIS_URL or REDIS_62_URL is not set.');
+
+const api = { describe, it };
+const clients: Redis[] = [];
+
+afterAll(() => {
+  for (const client of clients) client.disconnect();
+});
+
+/** Lazy, so a skipped suite (collected but never run) opens no connection. */
+function connect(url: string): Redis {
+  const client = new Redis(url, { lazyConnect: true, maxRetriesPerRequest: 1 });
+
+  clients.push(client);
+
+  return client;
+}
+
+for (const [name, url] of [
+  ['Redis 7.4', REDIS_URL],
+  ['Redis 6.2', REDIS_62_URL],
+] as const) {
+  const suite = url === undefined ? describe.skip : describe;
+
+  suite(`${name} grant store`, () => {
+    const redis = connect(url ?? '');
+    const prefix = `t${Date.now()}:`;
+
+    runConformance('conformance', grantStoreConformance(redisGrantStore(redis, { prefix })), api);
+
+    describe(`${name} grant store keys`, () => {
+      it('passes the version check', async () => {
+        await expect(redisGrantStore(redis).verify()).resolves.toBeUndefined();
+      });
+
+      it('stores each grant under the prefix with a TTL, and never the grant secret', async () => {
+        const keyPrefix = `secret-check-${Date.now()}:`;
+
+        const policy = definePolicy('avatar', {
+          prefix: 'avatars',
+          types: { 'image/png': 'sniffed' },
+          maxBytes: mib(1),
+          shapes: ['presigned'],
+          scan: { off: 'test' },
+        });
+
+        const uploads: Uploads = await createUploads({
+          environment: 'test',
+          store: memoryObjectStore(),
+          grants: redisGrantStore(redis, { prefix: keyPrefix }),
+          fence: { off: 'test' },
+          scanner: { off: 'test' },
+          policies: [policy],
+        });
+
+        const intent = await uploads.intent(policy, {
+          principalId: 'user-1',
+          scope: 'u1',
+          size: 10,
+          type: 'image/png',
+          md5: '1B2M2Y8AsgTpgAmY7PhCfg==',
+        });
+
+        if (!intent.ok) throw new Error(`intent refused: ${intent.reason}`);
+
+        const keys = await redis.keys(`${keyPrefix}*`);
+
+        expect(keys).toHaveLength(1);
+
+        const [key] = keys as [string];
+        const value = (await redis.get(key)) ?? '';
+        const ttl = await redis.pttl(key);
+
+        expect(key).toMatch(new RegExp(`^${keyPrefix}[0-9a-f]{64}$`, 'u'));
+        expect(key).not.toContain(intent.grant);
+        expect(value).not.toContain(intent.grant);
+        expect(ttl).toBeGreaterThan(0);
+        expect(ttl).toBeLessThanOrEqual(policy.grantTtl);
+      });
+    });
+  });
+}

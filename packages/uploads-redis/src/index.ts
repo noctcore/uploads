@@ -1,7 +1,13 @@
 /**
- * @noctcore/uploads-redis: The Redis grant store: grants stored as a hash with a TTL and spent with one GETDEL (Redis 6.2 or later).
- *
- * Nothing is exported yet; the package shell exists so the workspace, the CI jobs and the
- * release pipeline have something real to build.
+ * @noctcore/uploads-redis: the GrantStore port on Redis 6.2 or later. Grants
+ * are written once with their TTL (SET NX PX) and spent with one GETDEL, so
+ * of any number of concurrent commits exactly one gets the grant.
  */
-export {};
+export {
+  DEFAULT_GRANT_PREFIX,
+  MIN_REDIS_VERSION,
+  RedisGrantStore,
+  redisGrantStore,
+  redisVersionOf,
+  type RedisGrantStoreOptions,
+} from './grant-store';
