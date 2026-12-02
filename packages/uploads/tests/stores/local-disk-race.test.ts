@@ -114,10 +114,24 @@ describe('local disk store under a directory swap', () => {
     expect(leaked()).toEqual([]);
     expect(accepted + refused).toBeGreaterThan(0);
 
-    // Every accepted write is readable inside the root (once the swaps stopped).
-    if (swaps.every((count) => count === 0)) return;
+    // Once the swaps stopped, every listed write is readable inside the root,
+    // or, when a directory came back with another identity (a Windows rename
+    // can do that), the store refuses to work at all instead of guessing.
+    const outcome = await store.list('race/', 100_000).then(
+      async (listing) => {
+        for (const object of listing.objects)
+          if ((await store.head(object.key)) === null) return `missing ${object.key}`;
 
-    for (const object of (await store.list('race/', 100_000)).objects)
-      expect(await store.head(object.key)).not.toBeNull();
+        return 'readable';
+      },
+      (error: unknown) =>
+        error instanceof UploadsUsageError &&
+        /directory (was replaced|is not a plain directory)/u.test(error.message) &&
+        swaps.some((count) => count > 0)
+          ? 'refused'
+          : error,
+    );
+
+    expect(['readable', 'refused']).toContain(outcome);
   }, 15_000);
 });
