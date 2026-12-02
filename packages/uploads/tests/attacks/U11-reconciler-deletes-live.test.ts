@@ -133,3 +133,27 @@ describe('U11 pre-restore-object-kept', () => {
     expect(r.store.keys()).toHaveLength(1);
   });
 });
+
+describe('U11 foreign-object-never-deleted', () => {
+  it('never deletes an object under the prefix that is not a key the package builds', async () => {
+    const r = await sealedObjects(1);
+
+    const foreign = [
+      'avatars/user-1/notes.txt',
+      'avatars/user-1/0b4f3c1e-7d2a-4c55-9f00-1a2b3c4d5e6f.exe',
+      'avatars/user-1/nested/0b4f3c1e-7d2a-4c55-9f00-1a2b3c4d5e6f.png',
+      'avatars/CON/0b4f3c1e-7d2a-4c55-9f00-1a2b3c4d5e6f.png',
+      'avatars/backup.tar',
+    ];
+
+    for (const key of foreign) r.store.write(key, PNG);
+
+    r.clock.advance(hours(25));
+
+    expect(
+      await r.uploads.reconcile(r.avatar, { claimIndex: nothingClaimed, armed: true }),
+    ).toMatchObject({ foreign: foreign.length, orphans: 1, deleted: 1 });
+
+    expect(r.store.keys()).toEqual([...foreign].sort());
+  });
+});

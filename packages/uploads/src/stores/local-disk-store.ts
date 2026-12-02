@@ -540,9 +540,15 @@ export class LocalDiskStore implements ObjectStore {
     return found;
   }
 
-  async list(prefix: string, limit: number): Promise<Listing> {
+  async list(prefix: string, limit: number, startAfter?: string): Promise<Listing> {
+    const after = startAfter === undefined ? null : Buffer.from(startAfter);
+
     const matching = (await this.scan())
-      .filter((object) => object.key.startsWith(prefix))
+      .filter(
+        (object) =>
+          object.key.startsWith(prefix) &&
+          (after === null || Buffer.compare(Buffer.from(object.key), after) > 0),
+      )
       .sort((a, b) => Buffer.compare(Buffer.from(a.key), Buffer.from(b.key)));
 
     return { objects: matching.slice(0, limit), truncated: matching.length > limit };

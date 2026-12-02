@@ -154,7 +154,18 @@ export interface Uploads {
     options?: Omit<DownloadOptions, 'ttl'>,
   ): Promise<ProxiedDownload | null>;
   purgeScope(policy: Policy, scope: string): Promise<number>;
-  sweepStaged(options?: { readonly limit?: number }): Promise<sweeps.StagedSweepResult>;
+  /**
+   * Delete staged objects older than the longest grant TTL plus 1 h, looking
+   * at up to `limit` keys (default 1000). Each run continues where the
+   * previous run of this instance stopped and starts over once it reaches the
+   * end, so young objects at the front of `stage/` cannot starve old ones
+   * behind them; `startAfter` (a key, or null for the start) overrides that.
+   * The bucket's lifecycle rule stays the primary cleanup.
+   */
+  sweepStaged(options?: {
+    readonly limit?: number;
+    readonly startAfter?: string | null;
+  }): Promise<sweeps.StagedSweepResult>;
   reconcile(
     policy: Policy,
     options: { readonly claimIndex: ClaimIndex; readonly armed: boolean },
@@ -217,6 +228,9 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
     scanCap: orphans.scanCap ?? 50_000,
     restoreMarker: orphans.restoreMarker ?? null,
   };
+
+  // Where the next staged sweep starts: after the last key the previous run saw.
+  let stagedCursor: string | null = null;
 
   const registered = (policy: Policy): Policy => {
     if (byName.get(policy.name) !== policy)
@@ -566,7 +580,20 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
 
     purgeScope: (policy, scope) => sweeps.purgeScope(store, registered(policy), scope),
 
-    sweepStaged: (options = {}) => sweeps.sweepStaged(sweepDeps, longestTtl, options.limit ?? 1000),
+    sweepStaged: async (options = {}) => {
+      const startAfter = options.startAfter === undefined ? stagedCursor : options.startAfter;
+
+      const result = await sweeps.sweepStaged(
+        sweepDeps,
+        longestTtl,
+        options.limit ?? 1000,
+        startAfter,
+      );
+
+      stagedCursor = result.resumeAfter;
+
+      return result;
+    },
 
     reconcile: (policy, options) =>
       sweeps.reconcile(sweepDeps, registered(policy), reconcileSettings, options),

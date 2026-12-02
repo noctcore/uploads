@@ -44,6 +44,51 @@ describe('U10 staged-object-swept-after-ttl', () => {
   });
 });
 
+describe('U10 staged-sweep-does-not-starve', () => {
+  it('pages past young objects at the front of stage/ to old ones behind them', async () => {
+    const r = await rig();
+    const young = ['stage/avatar/a/1', 'stage/avatar/a/2', 'stage/avatar/a/3'];
+    const old = ['stage/avatar/z/1', 'stage/avatar/z/2'];
+
+    for (const key of old) r.store.write(key, PNG);
+
+    r.clock.advance(minutes(5) + hours(1) + 1);
+
+    for (const key of young) r.store.write(key, PNG);
+
+    // Each run looks at two keys; the third run reaches the old objects.
+    const runs = [];
+
+    for (let i = 0; i < 3; i += 1) runs.push(await r.uploads.sweepStaged({ limit: 2 }));
+
+    expect(runs.map((run) => [run.kept, run.deleted, run.resumeAfter])).toEqual([
+      [2, 0, 'stage/avatar/a/2'],
+      [1, 1, 'stage/avatar/z/1'],
+      [0, 1, null],
+    ]);
+
+    expect(stagingKeys(r)).toEqual(young);
+  });
+
+  it('pages within one run when the limit is above the page size', async () => {
+    const r = await rig();
+
+    for (let i = 0; i < 1200; i += 1)
+      r.store.write(`stage/avatar/a/${String(i).padStart(4, '0')}`, PNG);
+
+    r.store.write('stage/avatar/z/old', PNG);
+    r.store.age('stage/avatar/z/old', new Date(0));
+
+    expect(await r.uploads.sweepStaged({ limit: 5000, startAfter: null })).toMatchObject({
+      listed: 1201,
+      kept: 1200,
+      deleted: 1,
+      truncated: false,
+      resumeAfter: null,
+    });
+  });
+});
+
 describe('U10 orphan-reconciled-when-armed', () => {
   it('deletes an old sealed object nothing claims, keeps the claimed one', async () => {
     const r = await rig();

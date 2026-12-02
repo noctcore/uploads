@@ -299,7 +299,7 @@ export function objectStoreConformance(
       },
     },
     {
-      name: 'list filters by prefix, orders by key and reports truncation honestly',
+      name: 'list filters by prefix, orders by key, pages with startAfter and reports truncation honestly',
       async run() {
         const base = `${root}/${uniqueId('list')}`;
         const names = ['c.bin', 'a.bin', 'b.bin', 'sub/d.bin'];
@@ -327,6 +327,25 @@ export function objectStoreConformance(
         assert.equal(part.objects.length, 2);
         assert.equal(part.truncated, true);
         assert.deepEqual((await store.list(`${base}/nothing/`, 10)).objects, []);
+
+        // Paging: startAfter lists only later keys, truncated speaks of the rest.
+        const next = await store.list(`${base}/`, 1, `${base}/b.bin`);
+
+        assert.deepEqual(
+          next.objects.map((object) => object.key),
+          [`${base}/c.bin`],
+        );
+
+        assert.equal(next.truncated, true);
+
+        const last = await store.list(`${base}/`, 10, `${base}/c.bin`);
+
+        assert.deepEqual(
+          last.objects.map((object) => object.key),
+          [`${base}/sub/d.bin`],
+        );
+
+        assert.equal(last.truncated, false);
       },
     },
     {
