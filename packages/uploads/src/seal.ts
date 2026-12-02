@@ -22,7 +22,7 @@ import { sealedKey } from './keys';
 import { sniffedEntry, type Policy, type TypeEntry } from './policy';
 import type { AuditHook } from './ports/audit';
 import type { ObjectStore } from './ports/object-store';
-import type { Scanner } from './ports/scanner';
+import type { Scanner, ScanVerdict } from './ports/scanner';
 import { looksActive, sniff, SNIFF_BYTES } from './sniff';
 import { ExactLengthGuard, LengthMismatchError } from './stream-guard';
 
@@ -147,10 +147,14 @@ async function scanSealed(
     streamError = error ?? null;
   });
 
-  const verdict = await scanner.scan(guarded, { maxBytes: policy.maxBytes });
+  let verdict: ScanVerdict;
 
-  guard.destroy();
-  body.destroy();
+  try {
+    verdict = await scanner.scan(guarded, { maxBytes: policy.maxBytes });
+  } finally {
+    guard.destroy();
+    body.destroy();
+  }
 
   if (streamError instanceof LengthMismatchError) {
     return {
@@ -235,28 +239,57 @@ export async function sealStaged(
 
   const key = sealedKey(policy, record.scope, judged.entry.ext);
 
+  try {
+    return await copyAndCheck(deps, policy, record, knownSha256, head.etag, judged.entry, key);
+  } catch (error) {
+    // A throw after the copy started (store outage, scanner crash) must not
+    // leave an unchecked sealed copy behind: delete both keys, then rethrow.
+    await deleteQuietly(deps, staging);
+    await deleteQuietly(deps, key);
+
+    throw error;
+  }
+}
+
+async function copyAndCheck(
+  deps: SealDeps,
+  policy: Policy,
+  record: GrantRecord,
+  knownSha256: string | null,
+  etag: string,
+  entry: TypeEntry,
+  key: string,
+): Promise<(Accepted & { readonly detail?: undefined }) | (Refused & { readonly detail: string })> {
+  const refuse = async (reason: CommitRefusal, detail: string) => {
+    await deleteQuietly(deps, key);
+
+    return { ok: false as const, reason, detail };
+  };
+
+  const staging = record.stagingKey;
+
   const copied = await deps.store.copy(staging, key, {
-    ifMatch: head.etag,
-    contentType: judged.entry.type,
+    ifMatch: etag,
+    contentType: entry.type,
   });
 
   // The staging object has served its purpose whatever the outcome.
   await deleteQuietly(deps, staging);
 
-  if (copied === 'changed') return refuse('changed', 'staged object moved before the copy', key);
-  if (copied.etag !== head.etag)
-    return refuse('changed', 'copy carries another etag than the checked object', key);
+  if (copied === 'changed') return refuse('changed', 'staged object moved before the copy');
+  if (copied.etag !== etag)
+    return refuse('changed', 'copy carries another etag than the checked object');
 
-  const checked = await checkSealed(deps, policy, key, record.size, judged.entry);
+  const checked = await checkSealed(deps, policy, key, record.size, entry);
 
-  if ('reason' in checked) return refuse(checked.reason, checked.detail, key);
-  if (checked.refusal !== null) return refuse(checked.refusal.reason, checked.refusal.detail, key);
+  if ('reason' in checked) return refuse(checked.reason, checked.detail);
+  if (checked.refusal !== null) return refuse(checked.refusal.reason, checked.refusal.detail);
 
   return {
     ok: true,
     key,
     size: record.size,
-    type: judged.entry.type,
+    type: entry.type,
     sha256: checked.sha256 ?? knownSha256,
   };
 }

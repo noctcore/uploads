@@ -6,7 +6,8 @@
 //
 // Stopped by: the staging prefix (nothing serves it), the production boot
 //   check for a lifecycle rule on stage/ (boot.ts), sweeps.ts `sweepStaged`
-//   (backs the rule up) and `reconcile` (unclaimed sealed objects).
+//   (backs the rule up), `reconcile` (unclaimed sealed objects) and seal.ts
+//   (a throw after the copy deletes the sealed copy).
 // Learn: The attack table, U10 (/uploads/learn/attacks/#u10)
 import { describe, expect, it } from 'vitest';
 
@@ -67,5 +68,63 @@ describe('U10 orphan-reconciled-when-armed', () => {
 
     expect(result).toMatchObject({ listed: 2, claimed: 1, orphans: 1, deleted: 1, armed: true });
     expect(r.store.keys()).toEqual([keys[0]]);
+  });
+});
+
+describe('U10 sealed-copy-deleted-on-throw', () => {
+  const sealedKeys = (r: Awaited<ReturnType<typeof rig>>) =>
+    r.store.keys().filter((key) => key.startsWith('avatars/'));
+
+  const outage = () => Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+
+  it('deletes the sealed copy and the staged object when the store throws on the scan read', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+
+    r.store.open = () => Promise.reject(outage());
+
+    await expect(r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).rejects.toThrow(
+      /ECONNRESET/u,
+    );
+
+    expect(r.store.keys()).toEqual([]);
+  });
+
+  it('deletes the sealed copy when the head of the copy or the scanner throws', async () => {
+    const r = await rig();
+    const head = r.store.head.bind(r.store);
+
+    r.store.head = (key) => (key.startsWith('avatars/') ? Promise.reject(outage()) : head(key));
+
+    await expect(
+      r.uploads.commit(r.avatar, { grant: await presignedUpload(r, PNG), principalId: 'user-1' }),
+    ).rejects.toThrow(/ECONNRESET/u);
+
+    expect(sealedKeys(r)).toEqual([]);
+
+    r.store.head = head;
+    r.scanner.scan = () => Promise.reject(new Error('scanner crashed'));
+
+    await expect(
+      r.uploads.commit(r.avatar, { grant: await presignedUpload(r, PNG), principalId: 'user-1' }),
+    ).rejects.toThrow(/scanner crashed/u);
+
+    expect(r.store.keys()).toEqual([]);
+  });
+
+  it('records cleanup.failed when the delete after a throw fails too', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+
+    r.store.open = () => Promise.reject(outage());
+    r.store.delete = () => Promise.reject(outage());
+
+    await expect(r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).rejects.toThrow(
+      /ECONNRESET/u,
+    );
+
+    expect(r.audit.ofType('cleanup.failed').map((event) => event.key)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^avatars\//u)]),
+    );
   });
 });
