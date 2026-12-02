@@ -50,6 +50,7 @@ SNIFFABLE_TYPES
 SNIFF_BYTES
 STAGE_PREFIX
 UploadsConfigError
+UploadsUnavailableError
 UploadsUsageError
 contentDisposition
 createUploads
@@ -89,7 +90,7 @@ Clock [interface]
 CommitInput [interface]
     readonly grant: string
     readonly principalId: string
-CommitRefusal [type] = 'expired' /** Nothing was uploaded under the grant. */ | 'missing' /** The stored size is not the declared size. */ | 'size' /** The bytes are a type the policy does not admit, or a type a browser would execute. */ | 'type' /** The bytes do not start like any sniffed type the policy admits. */ | 'signature' /** The object changed while it was being checked. */ | 'changed' | 'infected' /** The scanner could not judge the file (fail closed). */ | 'scan_unavailable'
+CommitRefusal [type] = 'expired' /** Nothing was uploaded under the grant. */ | 'missing' /** The stored size is not the declared size. */ | 'size' /** The bytes are a type the policy does not admit, or a type a browser would execute. */ | 'type' /** The bytes do not start like any sniffed type the policy admits. */ | 'signature' /** The object changed while it was being checked. */ | 'changed' | 'infected'
 CommitResult [type] = Accepted | Refused
 contentDisposition [function]: (disposition: "inline" | "attachment", name?: string) => string
 CopyOptions [interface]
@@ -480,6 +481,7 @@ Unsniffable [interface]
     readonly reason: string
 Uploads [interface]
     commit(policy: Policy, input: CommitInput): Promise<CommitResult>
+    delete(policy: Policy, key: OwnedKey): Promise<boolean>
     downloadUrl(policy: Policy, key: OwnedKey, options?: DownloadOptions): Promise<string>
     intent(policy: Policy, input: IntentInput): Promise<IntentResult>
     openDownload(policy: Policy, key: OwnedKey, options?: Omit<DownloadOptions, 'ttl'>): Promise<ProxiedDownload | null>
@@ -488,6 +490,7 @@ Uploads [interface]
     readonly policies: readonly Policy[]
     receive(policy: Policy, input: ReceiveInput): Promise<ReceiveResult>
     reconcile(policy: Policy, options: { readonly claimIndex: ClaimIndex; readonly armed: boolean; }): Promise<ReconcileResult>
+    stat(policy: Policy, key: OwnedKey): Promise<UploadStat | null>
     sweepStaged(options?: { readonly limit?: number; readonly startAfter?: string | null; }): Promise<StagedSweepResult>
 UploadsConfig [interface]
     readonly audit?: AuditHook
@@ -511,8 +514,26 @@ UploadsConfigError [class]
     static captureStackTrace(targetObject: object, constructorOpt?: Function): void
     static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
     static stackTraceLimit: number
-UploadsEvent [type] = { readonly type: 'grant.issued'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly shape: 'proxied' | 'presigned'; readonly size: number; readonly contentType: string; readonly expiresAt: number; } | { readonly type: 'intent.refused'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly reason: string; } | { readonly type: 'upload.committed'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly key: string; readonly size: number; readonly contentType: string; } | { readonly type: 'upload.refused'; readonly policy: string; /** Null when the grant could not be read (unknown, expired or spent). */ readonly principalId: string | null; readonly scope: string | null; /** The public reason the caller sees. */ readonly reason: string; /** The internal cause (a scanner signature, which fence moved); never shown to the client. */ readonly detail: string; } | { /** A refused or spent object could not be deleted; the sweeps will find it. */ readonly type: 'cleanup.failed'; readonly key: string; readonly error: string; } | { /** An operator assertion the package could not check itself, named at boot. */ readonly type: 'config.asserted'; readonly setting: string; readonly reason: string; }
+UploadsEvent [type] = { readonly type: 'grant.issued'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly shape: 'proxied' | 'presigned'; readonly size: number; readonly contentType: string; readonly expiresAt: number; } | { readonly type: 'intent.refused'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly reason: string; } | { readonly type: 'upload.committed'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly key: string; readonly size: number; readonly contentType: string; } | { readonly type: 'upload.refused'; readonly policy: string; /** Null when the grant could not be read (unknown, expired or spent). */ readonly principalId: string | null; readonly scope: string | null; /** The public reason the caller sees. */ readonly reason: string; /** The internal cause (a scanner signature, which fence moved); never shown to the client. */ readonly detail: string; } | { /** * A spent grant was put back with its remaining TTL because nothing was * sealed: the client committed before its upload finished (`missing`), * or a port was down (the outage source). */ readonly type: 'grant.restored'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly reason: string; readonly expiresAt: number; } | { /** A spent grant that should have been put back could not be; the client starts over. */ readonly type: 'grant.restore_failed'; readonly policy: string; readonly principalId: string; readonly scope: string; readonly reason: string; readonly error: string; } | { /** A refused or spent object could not be deleted; the sweeps will find it. */ readonly type: 'cleanup.failed'; readonly key: string; readonly error: string; } | { /** An operator assertion the package could not check itself, named at boot. */ readonly type: 'config.asserted'; readonly setting: string; readonly reason: string; }
 UploadShape [type] = 'proxied' | 'presigned'
+UploadsOutageSource [type] = 'object_store' | 'grant_store' | 'fence' | 'scanner'
+UploadStat [interface]
+    readonly key: string
+    readonly lastModified: Date | null
+    readonly size: number
+    readonly type: string
+UploadsUnavailableError [class]
+    (new) (source: UploadsOutageSource, message: string, options?: { readonly cause?: unknown; readonly retryable?: boolean; }): UploadsUnavailableError
+    cause?: unknown
+    message: string
+    readonly name = "UploadsUnavailableError"
+    readonly retryable: boolean
+    readonly source: UploadsOutageSource
+    stack?: string
+    withRetryable(retryable: boolean): UploadsUnavailableError
+    static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+    static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+    static stackTraceLimit: number
 UploadsUsageError [class]
     (new) (message?: string): UploadsUsageError
     (new) (message?: string, options?: ErrorOptions): UploadsUsageError
