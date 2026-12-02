@@ -1,4 +1,10 @@
 <div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/readme-header-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/readme-header-light.svg">
+    <img src="assets/brand/readme-header-light.svg" width="100%" alt="noctcore/uploads. Only checked bytes land. Every grant works once. Checks read a sealed copy. Diagram: an upload intent passes the grant, the seal, the sniff and the scan and ends committed; the seal copies the staged bytes to a key the client cannot write, and the checks read that copy; a replayed grant stops at the grant, a renamed HTML file at the sniff and malware at the scan.">
+  </picture>
+
   <h1>@noctcore/uploads</h1>
 
   <p><strong>Safe uploads for Node and NestJS: a single-use grant, a sealed copy that is checked instead of the bytes the client can still change, a content sniff, a fail-closed malware scan and a sweep for what was never claimed.</strong></p>
