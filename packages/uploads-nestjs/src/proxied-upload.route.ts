@@ -17,8 +17,11 @@
  *   body either.
  * - A refused request whose body is drained anyway. Every refusal answers
  *   with `Connection: close`, so Node closes the socket instead of reading the
- *   rest of a body nobody wants. A hook or the grant store that throws is
- *   answered the same way, 500 `internal`.
+ *   rest of a body nobody wants. A throw is answered the same way.
+ * - An outage answered as a bug. A port that is down (the store, Redis, the
+ *   fence, the scanner) reaches the route as `UploadsUnavailableError` and is
+ *   answered 503 `unavailable` with its `retryable` flag, every time; any
+ *   other throw (a hook of yours, a bug) is 500 `internal`.
  *
  * Length, type and grant checks are the core's (`Uploads.receive`): an exact
  * `Content-Length` equal to the declared size, no `Transfer-Encoding`, the
@@ -31,7 +34,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { Inject, Logger, Param, Post, Req, Res } from '@nestjs/common';
-import type { Accepted, Policy, ReceiveRefusal, Uploads } from '@noctcore/uploads';
+import {
+  UploadsUnavailableError,
+  type Accepted,
+  type Policy,
+  type ReceiveRefusal,
+  type Uploads,
+} from '@noctcore/uploads';
 
 import { UPLOADS } from './tokens';
 
@@ -48,8 +57,12 @@ export interface AcceptedUpload {
   readonly request: IncomingMessage;
 }
 
-/** The status each refusal answers with. The body is `{ error: { code: <reason> } }`. */
-export const REFUSAL_STATUS: Readonly<Record<ReceiveRefusal, number>> = {
+/**
+ * The status each refusal answers with. The body is `{ error: { code: <reason> } }`.
+ * The refusal union may gain members in a minor release; a reason this table
+ * does not list answers {@link DEFAULT_REFUSAL_STATUS} (see {@link refusalStatus}).
+ */
+export const REFUSAL_STATUS: Readonly<Partial<Record<ReceiveRefusal, number>>> = {
   media_type: 415,
   length: 400,
   expired: 403,
@@ -59,8 +72,15 @@ export const REFUSAL_STATUS: Readonly<Record<ReceiveRefusal, number>> = {
   signature: 422,
   changed: 409,
   infected: 422,
-  scan_unavailable: 503,
 };
+
+/** The status of a refusal reason {@link REFUSAL_STATUS} does not list. */
+export const DEFAULT_REFUSAL_STATUS = 422;
+
+/** The status a refusal answers with: its row in {@link REFUSAL_STATUS}, else the default. */
+export function refusalStatus(reason: ReceiveRefusal): number {
+  return REFUSAL_STATUS[reason] ?? DEFAULT_REFUSAL_STATUS;
+}
 
 const OCTET_STREAM = 'application/octet-stream';
 
@@ -136,15 +156,21 @@ export abstract class ProxiedUploadRoute {
     try {
       await this.handle(policy, grant, request, response);
     } catch (error) {
-      // A throw from allow, receive (the grant store unreachable, say) or
-      // accepted: answer like any other refusal, with Connection: close, so
-      // the body is not drained. The error is logged, never sent.
-      this.logger.error('The upload route failed', {
+      // A throw from allow, receive or accepted: answer like any other
+      // refusal, with Connection: close, so the body is not drained. An
+      // outage is 503 with its retryable flag; anything else is 500. The
+      // error is logged, never sent.
+      const outage = error instanceof UploadsUnavailableError ? error : null;
+
+      this.logger.error(outage === null ? 'The upload route failed' : 'An upload port is down', {
         policy: policy.name,
+        source: outage?.source ?? null,
         error: error instanceof Error ? error.message : String(error),
       });
 
       if (response.headersSent) response.destroy();
+      else if (outage !== null)
+        send(response, 503, { error: { code: 'unavailable', retryable: outage.retryable } }, true);
       else refuse(response, 500, 'internal');
     }
   }
@@ -175,7 +201,7 @@ export abstract class ProxiedUploadRoute {
       body: request,
     });
 
-    if (!result.ok) return refuse(response, REFUSAL_STATUS[result.reason], result.reason);
+    if (!result.ok) return refuse(response, refusalStatus(result.reason), result.reason);
 
     send(response, 201, await this.accepted({ policy, result, grant, request }), false);
   }

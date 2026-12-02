@@ -5,10 +5,17 @@ import type { IncomingMessage } from 'node:http';
 
 import { Controller } from '@nestjs/common';
 import type { MemoryGrantStore, Policy, Uploads } from '@noctcore/uploads';
+import type { ScriptedScanner } from '@noctcore/uploads/testing';
 import express from 'express';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ProxiedUploadRoute, UPLOADS, type AcceptedUpload } from '../src';
+import {
+  DEFAULT_REFUSAL_STATUS,
+  ProxiedUploadRoute,
+  refusalStatus,
+  UPLOADS,
+  type AcceptedUpload,
+} from '../src';
 import {
   avatarPolicy,
   boot,
@@ -44,7 +51,13 @@ async function start(options: Partial<Parameters<typeof boot>[0]> = {}) {
     return intent.grant;
   };
 
-  return { url: running.url, uploads, grants: config.grants as MemoryGrantStore, grant };
+  return {
+    url: running.url,
+    uploads,
+    grants: config.grants as MemoryGrantStore,
+    scanner: config.scanner as ScriptedScanner,
+    grant,
+  };
 }
 
 describe('ProxiedUploadRoute', () => {
@@ -226,7 +239,7 @@ describe('ProxiedUploadRoute', () => {
     expect(recorded[0]).toMatchObject({ grant: secret, policy: { name: 'document' } });
   });
 
-  it('answers 500 internal with Connection: close when the grant store throws', async () => {
+  it('answers 503 unavailable with Connection: close when the grant store throws', async () => {
     const { url, grant, grants } = await start();
     const secret = await grant();
 
@@ -235,10 +248,36 @@ describe('ProxiedUploadRoute', () => {
     const failed = await post(`${url}/uploads/document/${secret}`, octet(PDF.length), PDF);
 
     expect(failed).toMatchObject({
-      status: 500,
+      status: 503,
       headers: { connection: 'close' },
-      body: { error: { code: 'internal' } },
+      body: { error: { code: 'unavailable', retryable: true } },
     });
+  });
+
+  it('answers 503 unavailable when the scanner cannot judge, and the grant works again after', async () => {
+    const { url, grant, scanner } = await start();
+    const secret = await grant();
+
+    scanner.setVerdict({ kind: 'unavailable', reason: 'connect_failed' });
+
+    const failed = await post(`${url}/uploads/document/${secret}`, octet(PDF.length), PDF);
+
+    expect(failed).toMatchObject({
+      status: 503,
+      body: { error: { code: 'unavailable', retryable: true } },
+    });
+
+    scanner.setVerdict({ kind: 'clean' });
+
+    const retried = await post(`${url}/uploads/document/${secret}`, octet(PDF.length), PDF);
+
+    expect(retried.status).toBe(201);
+  });
+
+  it('gives every refusal a status, and a reason added later the default', () => {
+    expect(refusalStatus('scan_unavailable' as never)).toBe(DEFAULT_REFUSAL_STATUS);
+    expect(refusalStatus('expired')).toBe(403);
+    expect(DEFAULT_REFUSAL_STATUS).toBe(422);
   });
 
   it('answers 500 internal with Connection: close when allow or accepted throws', async () => {

@@ -45,7 +45,9 @@ export class UploadRoute extends ProxiedUploadRoute {}
 - **The route** takes `application/octet-stream` only, so Nest's JSON and urlencoded parsers never
   read the body; an exact `Content-Length` equal to the declared size; no chunked bodies. If a
   parser read the body anyway (a global `express.raw()`), it answers 500 without spending the
-  grant. Every refusal answers `{ error: { code } }` with `Connection: close`. Override `allow`
+  grant. Every refusal answers `{ error: { code } }` with `Connection: close` (`refusalStatus`
+  maps the reason, 422 for one added in a later minor); a port that is down answers 503
+  `unavailable` with its `retryable` flag. Override `allow`
   to rate limit and `accepted` to record the upload. Express only in 0.x.
 - **CSRF** stays on: mount `csrfGate(app)` from `@noctcore/auth-nestjs` before `app.listen`; it
   runs ahead of the parsers and reads headers only. Never add a CSRF exemption for the route.

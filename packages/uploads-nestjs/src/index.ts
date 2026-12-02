@@ -8,5 +8,11 @@
  */
 export { UploadsModule, type UploadsModuleAsyncOptions } from './uploads.module';
 export { UPLOADS, InjectUploads } from './tokens';
-export { ProxiedUploadRoute, REFUSAL_STATUS, type AcceptedUpload } from './proxied-upload.route';
+export {
+  DEFAULT_REFUSAL_STATUS,
+  ProxiedUploadRoute,
+  REFUSAL_STATUS,
+  refusalStatus,
+  type AcceptedUpload,
+} from './proxied-upload.route';
 export { fenceFromAuth, type SessionEpochSource } from './auth-fence';
