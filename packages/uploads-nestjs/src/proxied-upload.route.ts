@@ -1,0 +1,178 @@
+/**
+ * The proxied byte route: `POST <your path>/:policy/:grant` with the raw file
+ * as the body.
+ *
+ * The mistakes it exists for:
+ *
+ * - A global body parser reading the upload before the route sees it. Nest
+ *   installs JSON and urlencoded parsers; a multipart or raw parser is one
+ *   `app.use` away. The route takes `application/octet-stream` only, a type
+ *   neither default parser claims, and a body some parser already read is
+ *   answered 500 before the grant is spent, so the misconfiguration is loud
+ *   and the user can retry once it is fixed.
+ * - A CSRF exemption added "to make uploads work". The grant in the path is
+ *   the route's credential, so mark the subclass `@Public()` to the session
+ *   guard; the CSRF check stays on. `csrfGate` from `@noctcore/auth-nestjs`
+ *   runs ahead of every parser and reads headers only, so it never touches the
+ *   body either.
+ * - A refused request whose body is drained anyway. Every refusal answers
+ *   with `Connection: close`, so Node closes the socket instead of reading the
+ *   rest of a body nobody wants.
+ *
+ * Length, type and grant checks are the core's (`Uploads.receive`): an exact
+ * `Content-Length` equal to the declared size, no `Transfer-Encoding`, the
+ * grant spent with one atomic take before the first byte is read, then the
+ * same seal as a presigned commit.
+ *
+ * Express only in 0.x: Fastify answers an unknown content type with 415
+ * before any route runs.
+ */
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import { Inject, Logger, Param, Post, Req, Res } from '@nestjs/common';
+import type { Accepted, Policy, ReceiveRefusal, Uploads } from '@noctcore/uploads';
+
+import { UPLOADS } from './tokens';
+
+/** What `accepted` receives once an upload is sealed. */
+export interface AcceptedUpload {
+  readonly policy: Policy;
+  readonly result: Accepted;
+  /**
+   * The grant the upload was sent with. It is spent: use it only to find what
+   * your intent handler recorded for it (store and look it up by a hash, never
+   * in clear).
+   */
+  readonly grant: string;
+  readonly request: IncomingMessage;
+}
+
+/** The status each refusal answers with. The body is `{ error: { code: <reason> } }`. */
+export const REFUSAL_STATUS: Readonly<Record<ReceiveRefusal, number>> = {
+  media_type: 415,
+  length: 400,
+  expired: 403,
+  missing: 422,
+  size: 422,
+  type: 422,
+  signature: 422,
+  changed: 409,
+  infected: 422,
+  scan_unavailable: 503,
+};
+
+const OCTET_STREAM = 'application/octet-stream';
+
+function header(request: IncomingMessage, name: string): string | undefined {
+  const value = request.headers[name];
+
+  return Array.isArray(value) ? value.join(', ') : value;
+}
+
+function isOctetStream(contentType: string | undefined): boolean {
+  return contentType?.split(';')[0]?.trim().toLowerCase() === OCTET_STREAM;
+}
+
+/**
+ * True when something read the body before the route: an ended stream, a
+ * stream that handed out data, or body-parser's own `_body` mark.
+ */
+function bodyWasRead(request: IncomingMessage): boolean {
+  return (
+    request.readableEnded ||
+    request.readableDidRead ||
+    (request as IncomingMessage & { _body?: unknown })._body === true
+  );
+}
+
+function send(response: ServerResponse, status: number, body: unknown, close: boolean): void {
+  const payload = JSON.stringify(body ?? null);
+
+  response.statusCode = status;
+  response.setHeader('Content-Type', 'application/json; charset=utf-8');
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('Content-Length', Buffer.byteLength(payload));
+
+  if (close) response.setHeader('Connection', 'close');
+
+  response.end(payload);
+}
+
+function refuse(response: ServerResponse, status: number, code: string): void {
+  send(response, status, { error: { code } }, true);
+}
+
+/**
+ * Extend it with your own path and decorators:
+ *
+ * ```ts
+ * @Public()              // the grant is the credential; CSRF stays on
+ * @Controller('uploads') // POST /uploads/:policy/:grant
+ * export class UploadRoute extends ProxiedUploadRoute {}
+ * ```
+ *
+ * Override `allow` to rate limit and `accepted` to record the upload; do not
+ * override `upload`, which carries the route.
+ */
+export abstract class ProxiedUploadRoute {
+  protected readonly logger = new Logger('ProxiedUploadRoute');
+
+  constructor(@Inject(UPLOADS) protected readonly uploads: Uploads) {}
+
+  @Post(':policy/:grant')
+  async upload(
+    @Param('policy') policyName: string,
+    @Param('grant') grant: string,
+    @Req() request: IncomingMessage,
+    @Res() response: ServerResponse,
+  ): Promise<void> {
+    const policy = this.uploads.policies.find(
+      (candidate) => candidate.name === policyName && candidate.shapes.includes('proxied'),
+    );
+
+    if (policy === undefined) return refuse(response, 404, 'not_found');
+
+    if (!(await this.allow(request, policy))) return refuse(response, 429, 'rate_limited');
+
+    const contentType = header(request, 'content-type');
+
+    if (isOctetStream(contentType) && bodyWasRead(request)) {
+      this.logger.error('A body parser read the upload body before the upload route', {
+        policy: policy.name,
+      });
+
+      return refuse(response, 500, 'body_consumed');
+    }
+
+    const result = await this.uploads.receive(policy, {
+      grant,
+      contentType,
+      contentLength: header(request, 'content-length'),
+      transferEncoding: header(request, 'transfer-encoding'),
+      body: request,
+    });
+
+    if (!result.ok) return refuse(response, REFUSAL_STATUS[result.reason], result.reason);
+
+    send(response, 201, await this.accepted({ policy, result, grant, request }), false);
+  }
+
+  /**
+   * Runs before anything else on every request: return false to answer 429.
+   * The place for a per-client rate limit (the grant already caps each upload
+   * to one use and one size). Default: allow.
+   */
+  protected allow(_request: IncomingMessage, _policy: Policy): boolean | Promise<boolean> {
+    return true;
+  }
+
+  /**
+   * Runs once an upload is sealed; its return value is the 201 body. Record
+   * the key in your database here. Default: `{ key, size, type }`.
+   */
+  protected accepted(upload: AcceptedUpload): unknown {
+    const { key, size, type } = upload.result;
+
+    return { key, size, type };
+  }
+}

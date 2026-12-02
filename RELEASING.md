@@ -28,8 +28,8 @@ skips versions that already exist on npm.
 A package that is not ready to release keeps `"private": true` in its `package.json`. Changesets
 never publishes a private package, so a push to `main` with no changeset pending cannot publish an
 empty shell. The lane that ships a package removes the flag in the same pull request as the
-package's first changeset. Today `@noctcore/uploads-nestjs` is private; `@noctcore/uploads`,
-`@noctcore/uploads-s3` and `@noctcore/uploads-redis` are publishable.
+package's first changeset. Today all four packages are publishable: `@noctcore/uploads`,
+`@noctcore/uploads-s3`, `@noctcore/uploads-redis` and `@noctcore/uploads-nestjs`.
 
 ## Checks before a release
 

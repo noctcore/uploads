@@ -12,11 +12,54 @@
       "default": "./dist/index.cjs"
     }
   },
+  "./sweeps": {
+    "import": {
+      "types": "./dist/sweeps.d.ts",
+      "default": "./dist/sweeps.js"
+    },
+    "require": {
+      "types": "./dist/sweeps.d.cts",
+      "default": "./dist/sweeps.cjs"
+    }
+  },
   "./package.json": "./package.json"
 }
 
 ## runtime exports
+InjectUploads
+ProxiedUploadRoute
+REFUSAL_STATUS
+UPLOADS
+UploadsModule
+fenceFromAuth
 
 ## declarations
+AcceptedUpload [interface]
+    readonly grant: string
+    readonly policy: Policy
+    readonly request: IncomingMessage
+    readonly result: Accepted
+fenceFromAuth [function]: (auth: SessionEpochSource) => EpochFence
+InjectUploads [function]: () => PropertyDecorator & ParameterDecorator
+ProxiedUploadRoute [class]
+    (new) (uploads: Uploads): ProxiedUploadRoute
+    protected accepted(upload: AcceptedUpload): unknown
+    protected allow(_request: IncomingMessage, _policy: Policy): boolean | Promise<boolean>
+    protected readonly logger: Logger
+    protected readonly uploads: Uploads
+    upload(policyName: string, grant: string, request: IncomingMessage, response: ServerResponse): Promise<void>
+REFUSAL_STATUS [const]: Readonly<Record<ReceiveRefusal, number>>
+SessionEpochSource [interface]
+    readonly context: { readonly sessions: { readEpoch(userId: string): Promise<number>; }; }
+UPLOADS [const]: "noctcore.uploads:instance"
+UploadsModule [class]
+    (new) (): UploadsModule
+    static private static root
+    static static forRoot(config: UploadsConfig): DynamicModule
+    static static forRootAsync(options: UploadsModuleAsyncOptions): DynamicModule
+UploadsModuleAsyncOptions [interface]
+    readonly imports?: ModuleMetadata['imports']
+    readonly inject?: FactoryProvider['inject']
+    readonly useFactory: (...deps: never[]) => UploadsConfig | Promise<UploadsConfig>
 
 ## types reached through the exports (not exported by name)

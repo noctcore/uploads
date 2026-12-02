@@ -1,7 +1,12 @@
 /**
- * @noctcore/uploads-nestjs: The NestJS wiring: the module, the proxied upload route and the sweeps registered on @noctcore/jobs.
- *
- * Nothing is exported yet; the package shell exists so the workspace, the CI jobs and the
- * release pipeline have something real to build.
+ * @noctcore/uploads-nestjs: the NestJS wiring for @noctcore/uploads. A global
+ * module that creates the uploads service once and fails the boot when the
+ * core refuses the configuration, the proxied upload route (raw octet-stream,
+ * exact length, the grant as its credential, CSRF left on) and the epoch fence
+ * for @noctcore/auth. The sweeps on @noctcore/jobs are in
+ * `@noctcore/uploads-nestjs/sweeps`, so jobs stays optional.
  */
-export {};
+export { UploadsModule, type UploadsModuleAsyncOptions } from './uploads.module';
+export { UPLOADS, InjectUploads } from './tokens';
+export { ProxiedUploadRoute, REFUSAL_STATUS, type AcceptedUpload } from './proxied-upload.route';
+export { fenceFromAuth, type SessionEpochSource } from './auth-fence';

@@ -1,0 +1,37 @@
+# @noctcore/uploads-nestjs /sweeps
+
+## runtime exports
+DEFAULT_ORPHAN_SCHEDULE
+DEFAULT_STAGED_SCHEDULE
+STAGED_SWEEP
+UPLOADS_SWEEPS
+UploadsSweepsModule
+orphanSweepName
+
+## declarations
+DEFAULT_ORPHAN_SCHEDULE [const]: SweepSchedule
+DEFAULT_STAGED_SCHEDULE [const]: SweepSchedule
+orphanSweepName [function]: (policy: Pick<Policy, "name">) => string
+OrphanSweepOptions [interface]
+    readonly armed: boolean
+    readonly claimIndex: InjectionToken
+    readonly policy: Policy
+    readonly schedule?: SweepSchedule
+STAGED_SWEEP [const]: "uploads.staged"
+StagedSweepOptions [interface]
+    readonly limit?: number
+    readonly schedule?: SweepSchedule
+SweepSchedule [flags:33554436]: any
+UPLOADS_SWEEPS [const]: "noctcore.uploads:sweeps"
+UploadsSweeps [interface]
+    readonly names: readonly string[]
+    run(name: string): Promise<StagedSweepResult | ReconcileResult>
+UploadsSweepsModule [class]
+    (new) (): UploadsSweepsModule
+    static static register(options?: UploadsSweepsOptions): DynamicModule
+UploadsSweepsOptions [interface]
+    readonly imports?: ModuleMetadata['imports']
+    readonly orphans?: readonly OrphanSweepOptions[]
+    readonly staged?: StagedSweepOptions | false
+
+## types reached through the exports (not exported by name)
