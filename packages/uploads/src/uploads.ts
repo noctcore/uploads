@@ -30,7 +30,14 @@ import {
   parseGrantRecord,
   type GrantRecord,
 } from './grant-token';
-import { assertScope, parseKey, stagingKey, type ParsedKey } from './keys';
+import {
+  assertScope,
+  isOwnedKey,
+  parseKey,
+  stagingKey,
+  type OwnedKey,
+  type ParsedKey,
+} from './keys';
 import { grantTtlFor, longestGrantTtl, type Policy, type UploadShape } from './policy';
 import { silentAudit, type AuditHook } from './ports/audit';
 import type { ClaimIndex } from './ports/claim-index';
@@ -147,10 +154,19 @@ export interface Uploads {
   commit(policy: Policy, input: CommitInput): Promise<CommitResult>;
   receive(policy: Policy, input: ReceiveInput): Promise<ReceiveResult>;
   parseKey(policy: Policy, key: unknown): ParsedKey | null;
-  downloadUrl(policy: Policy, key: string, options?: DownloadOptions): Promise<string>;
+  /**
+   * A short-lived URL that serves the object with its type and disposition
+   * pinned. `key` must be `parseKey(policy, key)?.ownedBy(scope)`: the scope
+   * of the user asking for their own file, or the owner scope your database
+   * row records for a file someone may read because the row says so. A raw
+   * string from a request is refused, so authorization is never skipped by
+   * passing a key straight through.
+   */
+  downloadUrl(policy: Policy, key: OwnedKey, options?: DownloadOptions): Promise<string>;
+  /** The object as a stream with download headers; `key` as for {@link Uploads.downloadUrl}. Null when gone. */
   openDownload(
     policy: Policy,
-    key: string,
+    key: OwnedKey,
     options?: Omit<DownloadOptions, 'ttl'>,
   ): Promise<ProxiedDownload | null>;
   purgeScope(policy: Policy, scope: string): Promise<number>;
@@ -348,11 +364,17 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
     };
   };
 
-  const resolveDownload = (policy: Policy, key: string, options: DownloadOptions) => {
-    const parsed = parseKey(registered(policy), key);
+  const resolveDownload = (policy: Policy, key: OwnedKey, options: DownloadOptions) => {
+    if (!isOwnedKey(key)) {
+      throw new UploadsUsageError(
+        'downloads take parseKey(policy, key)?.ownedBy(scope), never a raw key: check who may read it first',
+      );
+    }
+
+    const parsed = parseKey(registered(policy), key.key);
 
     if (parsed === null)
-      throw new UploadsUsageError(`"${key}" is not a key of policy "${policy.name}"`);
+      throw new UploadsUsageError(`"${key.key}" is not a key of policy "${policy.name}"`);
 
     const wanted = options.disposition ?? policy.disposition;
 

@@ -42,7 +42,7 @@ export type {
   UploadShape,
   Unsniffable,
 } from './policy';
-export { parseKey, type ParsedKey } from './keys';
+export { parseKey, type OwnedKey, type ParsedKey } from './keys';
 export { contentDisposition, displayName } from './display-name';
 export { sniff, SNIFF_BYTES, SNIFFABLE_TYPES, type SniffableType } from './sniff';
 export { ExactLengthGuard, LengthMismatchError } from './stream-guard';

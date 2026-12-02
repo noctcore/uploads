@@ -5,11 +5,13 @@
 // file.
 //
 // Stopped by: keys.ts `parseKey(...).ownedBy(scope)` (exact key shape, then
-//   the owner check) and uploads.ts (a grant is bound to its principal and
-//   scope; another principal's commit burns it).
+//   the owner check), uploads.ts (downloads take only a key `ownedBy` made;
+//   a grant is bound to its principal and scope, and another principal's
+//   commit burns it).
 // Learn: The attack table, U6 (/uploads/learn/attacks/#u6)
 import { describe, expect, it } from 'vitest';
 
+import type { OwnedKey } from '../../src';
 import { PNG, presignedUpload, rig } from '../support';
 
 describe('U6 foreign-key-refused-on-attach-and-delete', () => {
@@ -35,6 +37,26 @@ describe('U6 foreign-key-refused-on-attach-and-delete', () => {
     ]) {
       expect(r.uploads.parseKey(r.avatar, hostile)).toBeNull();
     }
+  });
+
+  it('downloads take only a key ownedBy made, never a raw key or a look-alike', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+    const result = await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' });
+    const key = result.ok ? result.key : '';
+    const parsed = r.uploads.parseKey(r.avatar, key);
+    const lookAlike = { ...parsed, owner: 'user-1' } as OwnedKey;
+
+    for (const unchecked of [key, parsed, lookAlike] as OwnedKey[]) {
+      await expect(r.uploads.downloadUrl(r.avatar, unchecked)).rejects.toThrow(/ownedBy/u);
+      await expect(r.uploads.openDownload(r.avatar, unchecked)).rejects.toThrow(/ownedBy/u);
+    }
+
+    const ownKey = parsed?.ownedBy('user-1');
+
+    expect(ownKey).not.toBeNull();
+    await expect(r.uploads.downloadUrl(r.avatar, ownKey as OwnedKey)).resolves.toMatch(/^memory:/u);
+    expect(Object.isFrozen(ownKey)).toBe(true);
   });
 
   it('refuses a commit by another principal, burns the grant and deletes the staged bytes', async () => {
