@@ -90,29 +90,40 @@ export function sniff(leading: Uint8Array): SniffableType | null {
   return isoBmffType(bytes);
 }
 
-const ACTIVE_MARKERS = [
-  '<!doctype html',
-  '<html',
-  '<head',
-  '<body',
-  '<svg',
-  '<script',
-  '<iframe',
-  '<?xml-stylesheet',
-];
+/** The text the leading bytes decode to, honouring a UTF-16 byte order mark. */
+function decodeLeading(bytes: Uint8Array): string {
+  const encoding =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? 'utf-16le'
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? 'utf-16be'
+        : 'utf-8';
+
+  // A NUL is never part of markup, and dropping it also reads UTF-16 and
+  // UTF-32 text without a byte order mark as the ASCII it spells.
+  return [...new TextDecoder(encoding, { fatal: false }).decode(bytes)]
+    .filter((char) => char !== '\u0000')
+    .join('');
+}
 
 /**
- * Whether the leading bytes start like a document a browser would execute
- * (HTML, SVG, script). Used on types that cannot be sniffed (text, csv): they
- * are served as `attachment` with `nosniff` anyway, and this refuses the
- * obvious smuggling attempt on top.
+ * Whether the leading bytes could start a document a browser would parse as
+ * markup (HTML, SVG, XML, XSLT). Used on types that cannot be sniffed (text,
+ * csv): they are served as `attachment` with `nosniff` anyway, and this
+ * refuses the smuggling attempt on top.
+ *
+ * Fail closed rather than a list of known tags: after any byte order marks
+ * (UTF-8, UTF-16 LE and BE), NULs and whitespace, a `<` followed by a letter,
+ * `!` (doctype, comment, CDATA), `?` (XML declaration, processing
+ * instruction) or `/` is refused, so namespaced tags (`<a:script>`), leading
+ * comments and tags no list names are all covered. A window that is nothing
+ * but padding is refused too, since the start cannot be seen.
  */
 export function looksActive(leading: Uint8Array): boolean {
-  let text = new TextDecoder('utf-8', { fatal: false }).decode(leading.subarray(0, SNIFF_BYTES));
+  const window = leading.subarray(0, SNIFF_BYTES);
+  const text = decodeLeading(window).trimStart();
 
-  if (text.startsWith('﻿')) text = text.slice(1);
+  if (text === '') return window.length >= SNIFF_BYTES;
 
-  text = text.trimStart().toLowerCase();
-
-  return ACTIVE_MARKERS.some((marker) => text.startsWith(marker));
+  return /^<[A-Za-z!?/]/u.test(text);
 }
