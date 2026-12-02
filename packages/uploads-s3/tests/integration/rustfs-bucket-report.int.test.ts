@@ -7,6 +7,7 @@ import {
   GetBucketPolicyStatusCommand,
   PutBucketLifecycleConfigurationCommand,
   PutBucketPolicyCommand,
+  PutBucketVersioningCommand,
   PutObjectCommand,
   PutPublicAccessBlockCommand,
   type LifecycleRule,
@@ -37,6 +38,11 @@ describeWith(RUSTFS_ENDPOINT, 'bucket report on RustFS', (endpoint) => {
 
     return { bucket, store: s3Store({ client, bucket, profile: 'rustfs' }) };
   };
+
+  const setVersioning = async (bucket: string, Status: 'Enabled' | 'Suspended') =>
+    client.send(
+      new PutBucketVersioningCommand({ Bucket: bucket, VersioningConfiguration: { Status } }),
+    );
 
   const setRules = async (bucket: string, Rules: LifecycleRule[]) =>
     client.send(
@@ -84,6 +90,52 @@ describeWith(RUSTFS_ENDPOINT, 'bucket report on RustFS', (endpoint) => {
     ]);
 
     expect((await store.inspect(stage)).stageExpiration).toBe('present');
+  });
+
+  it('a dated expiration counts only once its date has come, by the store clock', async () => {
+    const { bucket, store } = await freshStore();
+    const date = new Date('2099-01-01T00:00:00Z');
+
+    await setRules(bucket, [
+      { ID: 'later', Status: 'Enabled', Filter: { Prefix: stage }, Expiration: { Date: date } },
+    ]);
+
+    expect((await store.inspect(stage)).stageExpiration).toBe('absent');
+
+    const later = s3Store({
+      client,
+      bucket,
+      profile: 'rustfs',
+      clock: { now: () => date.getTime() },
+    });
+
+    expect((await later.inspect(stage)).stageExpiration).toBe('present');
+  });
+
+  it('a versioned bucket needs noncurrent versions expired too, enabled or suspended', async () => {
+    const { bucket, store } = await freshStore();
+
+    const current: LifecycleRule = {
+      ID: 'stage',
+      Status: 'Enabled',
+      Filter: { Prefix: stage },
+      Expiration: { Days: 1 },
+    };
+
+    await setRules(bucket, [current]);
+    expect((await store.inspect(stage)).stageExpiration).toBe('present');
+
+    await setVersioning(bucket, 'Enabled');
+    expect((await store.inspect(stage)).stageExpiration).toBe('absent');
+
+    await setRules(bucket, [{ ...current, NoncurrentVersionExpiration: { NoncurrentDays: 1 } }]);
+    expect((await store.inspect(stage)).stageExpiration).toBe('present');
+
+    await setVersioning(bucket, 'Suspended');
+    expect((await store.inspect(stage)).stageExpiration).toBe('present');
+
+    await setRules(bucket, [current]);
+    expect((await store.inspect(stage)).stageExpiration).toBe('absent');
   });
 
   describe('a policy that lets anyone read', () => {
