@@ -50,6 +50,13 @@ export interface ObjectStoreConformanceContext {
     url: string,
   ) => Promise<{ readonly status: number; readonly headers: Readonly<Record<string, string>> }>;
   /**
+   * For a store that keeps object versions: every key and version id still
+   * held under `prefix`, noncurrent versions and delete markers included
+   * (S3 ListObjectVersions). With it, the erasure case proves `deletePrefix`
+   * left none; without it the case only checks what is readable by key.
+   */
+  readonly listAllVersions?: (prefix: string) => Promise<readonly string[]>;
+  /**
    * Case groups this context deliberately leaves out (a development store
    * with no download URLs, a CI job without network access). Anything the
    * store's capabilities call for and this list does not name must have its
@@ -468,11 +475,20 @@ export function objectStoreConformance(
         const base = `${root}/${uniqueId('erase')}`;
         const first = await put(`${base}/u1/a.bin`, bytesOf('one'));
 
-        // An overwritten key is what a store that keeps versions would still
-        // hold after a plain delete.
+        // An overwritten key and a deleted one are what a store that keeps
+        // versions would still hold after a plain delete.
         await put(`${base}/u1/a.bin`, bytesOf('two!'));
+        await put(`${base}/u1/b.bin`, bytesOf('bee'));
+        await store.delete(`${base}/u1/b.bin`);
+
+        if (context.listAllVersions !== undefined)
+          assert.ok(
+            (await context.listAllVersions(`${base}/u1/`)).length >= 3,
+            'no versions to erase',
+          );
 
         assert.equal(await store.deletePrefix(`${base}/u1/`), 1);
+        assert.deepEqual(await (context.listAllVersions?.(`${base}/u1/`) ?? []), []);
         assert.equal(await store.head(`${base}/u1/a.bin`), null);
         assert.deepEqual((await store.list(`${base}/u1/`, 10)).objects, []);
         assert.equal(await store.readRange(`${base}/u1/a.bin`, 4, first.etag), 'changed');

@@ -185,7 +185,11 @@ export interface ObjectStore {
   list(prefix: string, limit: number, startAfter?: string): Promise<Listing>;
 
   /**
-   * Erase every object under `prefix` and return how many keys held one.
+   * Erase every object under `prefix` and return how many keys held one: a
+   * key counts once, however many versions it had, and only keys whose current
+   * version is an object count, not keys already hidden by a delete marker. A
+   * store without versions returns the number of objects it deleted, the same
+   * number.
    * Resolving means nothing remains readable under it, by key or by any other
    * handle the store keeps: a store that keeps object versions deletes every
    * version and delete marker too, not just the current object. Any per-key

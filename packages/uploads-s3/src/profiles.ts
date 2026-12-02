@@ -47,6 +47,12 @@ interface ProfileRule {
    * `rustfs-bucket-report`), so its policy document is read instead.
    */
   readonly trustsPolicyStatus: boolean;
+  /**
+   * The store has object versioning. False for R2, which has none: erasing a
+   * prefix there never asks for versions (R2 does not implement the version
+   * listing, and its documented token cannot read the versioning status).
+   */
+  readonly hasVersioning: boolean;
 }
 
 const PROFILES: Readonly<Record<S3Profile, ProfileRule>> = {
@@ -58,6 +64,7 @@ const PROFILES: Readonly<Record<S3Profile, ProfileRule>> = {
     developmentOnly: false,
     forcePathStyle: false,
     trustsPolicyStatus: true,
+    hasVersioning: true,
   },
   r2: {
     binds: ['signed-put'],
@@ -67,6 +74,7 @@ const PROFILES: Readonly<Record<S3Profile, ProfileRule>> = {
     developmentOnly: false,
     forcePathStyle: false,
     trustsPolicyStatus: true,
+    hasVersioning: false,
   },
   rustfs: {
     binds: ['signed-put', 'post-policy'],
@@ -76,6 +84,7 @@ const PROFILES: Readonly<Record<S3Profile, ProfileRule>> = {
     developmentOnly: false,
     forcePathStyle: true,
     trustsPolicyStatus: false,
+    hasVersioning: true,
   },
   s3rver: {
     binds: ['post-policy', 'signed-put'],
@@ -85,6 +94,7 @@ const PROFILES: Readonly<Record<S3Profile, ProfileRule>> = {
     developmentOnly: true,
     forcePathStyle: true,
     trustsPolicyStatus: false,
+    hasVersioning: true,
   },
 };
 
@@ -103,6 +113,10 @@ function ruleOf(profile: S3Profile): ProfileRule {
 
 export function trustsPolicyStatus(profile: S3Profile): boolean {
   return ruleOf(profile).trustsPolicyStatus;
+}
+
+export function profileHasVersioning(profile: S3Profile): boolean {
+  return ruleOf(profile).hasVersioning;
 }
 
 export function profileUsesPathStyle(profile: S3Profile): boolean {

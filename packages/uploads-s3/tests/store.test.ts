@@ -335,8 +335,8 @@ describe('deletePrefix', () => {
           ? {}
           : {
               Versions: [
-                { Key: 'p/a', VersionId: 'v2' },
-                { Key: 'p/a', VersionId: 'v1' },
+                { Key: 'p/a', VersionId: 'v2', IsLatest: true },
+                { Key: 'p/a', VersionId: 'v1', IsLatest: false },
               ],
               DeleteMarkers: [{ Key: 'p/b', VersionId: 'm1' }],
               IsTruncated: false,
@@ -381,5 +381,30 @@ describe('deletePrefix', () => {
     });
 
     await expect(store.deletePrefix('p/')).rejects.toThrow(/versions remain/u);
+  });
+
+  it('never asks R2 about versions: the unversioned path, with no versioning call', async () => {
+    let listings = 0;
+
+    const stub = stubClient({
+      GetBucketVersioningCommand: fail(s3Error(403, 'AccessDenied')),
+      ListObjectVersionsCommand: fail(s3Error(501, 'NotImplemented')),
+      // One object on the first listing, none on the left-over check.
+      ListObjectsV2Command: () => {
+        listings += 1;
+
+        return { Contents: listings === 1 ? [{ Key: 'p/a' }] : [], IsTruncated: false };
+      },
+      DeleteObjectsCommand: () => ({}),
+    });
+
+    const store = s3Store({ client: stub.client, bucket: 'b', profile: 'r2' });
+
+    expect(await store.deletePrefix('p/')).toBe(1);
+
+    const names = stub.calls.map((call) => call.command);
+
+    expect(names).not.toContain('GetBucketVersioningCommand');
+    expect(names).not.toContain('ListObjectVersionsCommand');
   });
 });
