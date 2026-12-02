@@ -7,3 +7,51 @@
 Safe uploads for Node, with the dangerous defaults closed: a single-use grant per upload, a sealed copy that is checked instead of the bytes the client can still change, a content sniff, a fail-closed malware scan and a sweep for what was never claimed. Zero runtime dependencies.
 
 Docs: <https://noctcore.github.io/uploads/>. Source and issues: <https://github.com/noctcore/uploads>.
+
+## What it does
+
+```ts
+import { createUploads, definePolicy, memoryGrantStore, localDiskStore, mib } from '@noctcore/uploads';
+import { clamd } from '@noctcore/uploads/clamd';
+
+const avatar = definePolicy('avatar', {
+  prefix: 'avatars', // keys are avatars/<scope>/<uuid>.<ext>, never a filename
+  types: { 'image/png': 'sniffed', 'image/jpeg': 'sniffed' },
+  maxBytes: mib(5), // required: there is no default size
+  shapes: ['presigned'], // or 'proxied' (raw octet-stream through your API)
+  scan: 'required',
+  serve: { disposition: 'inline' }, // only allowed when every type is a sniffed image
+});
+
+const uploads = await createUploads({
+  environment: 'production', // turns on the strict boot checks
+  store, // an ObjectStore, e.g. from @noctcore/uploads-s3
+  grants, // a GrantStore, e.g. from @noctcore/uploads-redis
+  fence: { read: (userId) => auth.context.sessions.readEpoch(userId) },
+  scanner: clamd({ host: 'clamd', port: 3310, streamMaxBytes: mib(25) }),
+  policies: [avatar],
+});
+
+// In an authorized procedure: the app decides who and which scope.
+const intent = await uploads.intent(avatar, { principalId: user.id, scope: user.id, size, type, md5 });
+// The browser uploads with intent.upload (a POST policy or a signed PUT), then:
+const result = await uploads.commit(avatar, { grant: intent.grant, principalId: user.id });
+// { ok: true, key, size, type, sha256 } or { ok: false, reason }
+```
+
+- **Grants**: single use, stored hashed, bound to the principal, the scope and the session epoch.
+- **The seal**: commit copies the staged object to a server-minted key with an ETag condition and
+  checks THAT copy, so bytes swapped through a still-valid presigned URL never reach a final key.
+- **Sniff and scan**: a 64-byte signature table (no decoding, no dependency) and a fail-closed
+  scanner port with a clamd INSTREAM client at `@noctcore/uploads/clamd`.
+- **Keys**: built only by the package; `uploads.parseKey(policy, key)?.ownedBy(scope)` is the only
+  way to accept one back.
+- **Sweeps**: `sweepStaged()` and `reconcile()` as plain functions for any scheduler, with an age
+  floor, report-only until armed.
+- **Refuses to start** on a configuration that cannot keep these promises: see
+  [the lifecycle page](https://noctcore.github.io/uploads/learn/lifecycle/) and
+  [the attack table](https://noctcore.github.io/uploads/learn/attacks/).
+
+Store adapters prove themselves with the conformance suites in `@noctcore/uploads/testing`
+(`objectStoreConformance`, `grantStoreConformance`). The memory and local-disk stores in the main
+entry are for tests and development; production refuses them at boot.

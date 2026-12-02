@@ -1,0 +1,35 @@
+/**
+ * Where single-use upload grants live, frozen.
+ *
+ * The mistakes it exists for: a grant spent with GET then DEL (two concurrent
+ * commits both read it before either deletes it, so one grant attaches twice),
+ * a grant stored under its own secret (a dump of the keyspace is a list of
+ * live credentials), and a grant that never expires.
+ *
+ * The package hands the store an id that is already `sha256(secret)` and a
+ * record that is already serialized; the store keeps both opaque.
+ */
+export interface GrantStore {
+  /**
+   * `shared` when every replica of the app sees the same grants (Redis);
+   * `process` when grants live in one process's memory. Production refuses a
+   * `process` store at boot: a grant spent on one replica would still be live
+   * on another.
+   */
+  readonly scope: 'shared' | 'process';
+
+  /**
+   * Store `record` under `id` for `ttlMs`, only if `id` is not already live.
+   * Returns false (and changes nothing) when it is. After `ttlMs` the grant no
+   * longer exists. Throws when the store cannot be reached.
+   */
+  create(id: string, record: string, ttlMs: number): Promise<boolean>;
+
+  /**
+   * Atomically read and delete the grant: of any number of concurrent calls
+   * for one id, exactly one gets the record and the rest get null. Null for an
+   * unknown or expired id. Throws when the store cannot be reached (never
+   * answers null for an outage).
+   */
+  take(id: string): Promise<string | null>;
+}
