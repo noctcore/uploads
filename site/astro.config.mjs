@@ -77,6 +77,7 @@ export default defineConfig({
             { label: 'Errors and refusals', link: '/reference/errors/' },
             { label: 'Boot refusals', link: '/reference/boot-refusals/' },
             { label: 'API reports', link: '/reference/api/' },
+            { label: 'Stability and support', link: '/reference/stability/' },
           ],
         },
         { label: 'Changelog', link: '/changelog/' },

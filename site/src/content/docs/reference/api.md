@@ -10,6 +10,7 @@ so any change to the public API shows up in a pull request's diff.
 | Entry | Report |
 | --- | --- |
 | `@noctcore/uploads` | [`api/uploads.index.api.txt`](https://github.com/noctcore/uploads/blob/main/api/uploads.index.api.txt) |
+| `@noctcore/uploads/internal` (sibling packages only, not covered by semver) | [`api/uploads.internal.api.txt`](https://github.com/noctcore/uploads/blob/main/api/uploads.internal.api.txt) |
 | `@noctcore/uploads/clamd` | [`api/uploads.clamd.api.txt`](https://github.com/noctcore/uploads/blob/main/api/uploads.clamd.api.txt) |
 | `@noctcore/uploads/testing` | [`api/uploads.testing.api.txt`](https://github.com/noctcore/uploads/blob/main/api/uploads.testing.api.txt) |
 | `@noctcore/uploads-s3` | [`api/uploads-s3.index.api.txt`](https://github.com/noctcore/uploads/blob/main/api/uploads-s3.index.api.txt) |
