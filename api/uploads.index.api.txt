@@ -278,6 +278,7 @@ LocalDiskStore [class]
     private base
     private dirIds
     private isInside
+    private isOwnPath
     private openObject
     private pathOf
     private place
@@ -431,6 +432,7 @@ ReconcileResult [interface]
     readonly listed: number
     readonly orphans: number
     readonly preRestore: number
+    readonly resumeAfter: string | null
     readonly truncated: boolean
     readonly undated: number
     readonly young: number
@@ -489,7 +491,7 @@ Uploads [interface]
     purgeScope(policy: Policy, scope: string): Promise<number>
     readonly policies: readonly Policy[]
     receive(policy: Policy, input: ReceiveInput): Promise<ReceiveResult>
-    reconcile(policy: Policy, options: { readonly claimIndex: ClaimIndex; readonly armed: boolean; }): Promise<ReconcileResult>
+    reconcile(policy: Policy, options: { readonly claimIndex: ClaimIndex; readonly armed: boolean; readonly startAfter?: string | null; }): Promise<ReconcileResult>
     stat(policy: Policy, key: OwnedKey): Promise<UploadStat | null>
     sweepStaged(options?: { readonly limit?: number; readonly startAfter?: string | null; }): Promise<StagedSweepResult>
 UploadsConfig [interface]
