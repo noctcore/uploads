@@ -66,9 +66,9 @@
     "@noctcore/uploads": "0.3.0"
   },
   "devDependencies": {
-    "@nestjs/common": "12.5.1",
-    "@nestjs/core": "12.5.1",
-    "@nestjs/platform-express": "12.5.1",
+    "@nestjs/common": "12.6.2",
+    "@nestjs/core": "12.6.2",
+    "@nestjs/platform-express": "12.6.2",
     "@nestjs/testing": "12.5.1",
     "@noctcore/jobs": "0.1.0",
     "@types/express": "5.0.6",
