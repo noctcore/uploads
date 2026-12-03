@@ -3,5 +3,6 @@
 # compromised npm releases are caught and pulled within that window.
 minimumReleaseAge = 259200 # seconds
 # The org's own packages, published from CI with provenance, skip that window:
-# examples/basic needs csrfGate, which first ships in @noctcore/auth-nestjs 0.12.0.
-minimumReleaseAgeExcludes = ["@noctcore/auth", "@noctcore/auth-nestjs"]
+# examples/basic needs csrfGate, which first ships in @noctcore/auth-nestjs 0.12.0, and the
+# release notes command and the changesets hook come from @noctcore/harness.
+minimumReleaseAgeExcludes = ["@noctcore/auth", "@noctcore/auth-nestjs", "@noctcore/harness"]

@@ -1,0 +1,13 @@
+{
+  "repo": "noctcore/uploads",
+  "site": "https://noctcore.github.io/uploads",
+  "shape": "fixed",
+  "packages": [
+    "@noctcore/uploads",
+    "@noctcore/uploads-nestjs",
+    "@noctcore/uploads-redis",
+    "@noctcore/uploads-s3"
+  ],
+  "label": "`@noctcore/uploads*`",
+  "preOneWarning": "Early 0.x releases are not meant for production apps yet."
+}
