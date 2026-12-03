@@ -1,9 +1,10 @@
 // Erasure on a versioned bucket, against a real RustFS: deletePrefix removes
 // every object version and delete marker under the prefix, so a purged scope
-// leaves nothing readable by version id either. A plain delete on a versioned
+// leaves nothing readable by version id either. A plain SDK delete on a versioned
 // bucket only hides the object behind a delete marker; the bytes stay as a
 // noncurrent version until a lifecycle rule or a purge removes them.
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   ListObjectVersionsCommand,
   PutBucketVersioningCommand,
@@ -75,7 +76,8 @@ describeWith(RUSTFS_ENDPOINT, 'RustFS versioned bucket erasure', (endpoint) => {
     await store.putStream('p/u1/a.bin', body('two!'), { length: 4, contentType: 'text/plain' });
     await store.putStream('p/u1/b.bin', body('bee'), { length: 3, contentType: 'text/plain' });
     await store.putStream('p/u10/keep.bin', body('keep'), { length: 4, contentType: 'text/plain' });
-    await store.delete('p/u1/b.bin');
+    // A plain delete of the SDK, the way anything outside this package hides a key.
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: 'p/u1/b.bin' }));
 
     const before = await versionsUnder(client, bucket, 'p/u1/');
 
@@ -101,6 +103,38 @@ describeWith(RUSTFS_ENDPOINT, 'RustFS versioned bucket erasure', (endpoint) => {
 
     expect(await versionsUnder(client, bucket, 'p/u10/')).toHaveLength(1);
     expect(await store.deletePrefix('p/empty/')).toBe(0);
+  });
+
+  it('delete erases every version and delete marker of one key, and no neighbour', async () => {
+    await store.putStream('k/a.bin', body('one'), { length: 3, contentType: 'text/plain' });
+    await store.putStream('k/a.bin', body('two!'), { length: 4, contentType: 'text/plain' });
+    await store.putStream('k/a.bin.bak', body('beside'), { length: 6, contentType: 'text/plain' });
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: 'k/gone.bin' }));
+    await store.putStream('k/gone.bin', body('x'), { length: 1, contentType: 'text/plain' });
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: 'k/gone.bin' }));
+
+    const before = await versionsUnder(client, bucket, 'k/a.bin');
+    const old = before.find((entry) => entry.key === 'k/a.bin' && !entry.marker);
+
+    expect(before.filter((entry) => entry.key === 'k/a.bin')).toHaveLength(2);
+
+    await store.delete('k/a.bin');
+
+    expect((await versionsUnder(client, bucket, 'k/a.bin')).map((entry) => entry.key)).toEqual([
+      'k/a.bin.bak',
+    ]);
+    expect(await store.head('k/a.bin')).toBeNull();
+    await expect(
+      client.send(
+        new GetObjectCommand({ Bucket: bucket, Key: 'k/a.bin', VersionId: old?.versionId }),
+      ),
+    ).rejects.toThrow();
+
+    // A key already hidden behind a delete marker is erased too; a missing key resolves.
+    await store.delete('k/gone.bin');
+    expect(await versionsUnder(client, bucket, 'k/gone.bin')).toEqual([]);
+    await expect(store.delete('k/never.bin')).resolves.toBeUndefined();
+    expect(await store.head('k/a.bin.bak')).not.toBeNull();
   });
 
   it('pages past 1000 versions', async () => {
