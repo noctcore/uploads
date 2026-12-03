@@ -62,6 +62,7 @@ S3ObjectStore [class]
     private readonly client
     private readonly clock
     private readonly profile
+    private sawVersioned
     private sendDeletes
     putStream(key: string, body: Readable, options: PutOptions): Promise<{ readonly etag: string; }>
     readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
