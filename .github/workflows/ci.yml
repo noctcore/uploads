@@ -71,6 +71,36 @@ jobs:
       - run: bun run build
       - run: bun run test
 
+  # The peer ranges the packages publish, proved: the lowest AWS SDK, ioredis and
+  # Nest a range allows ("floor"), and the newest ("latest"), against the unit
+  # tests (the S3 presign tests among them). scripts/peer-matrix.ts rewrites the
+  # dev dependencies; the install is not frozen on purpose and the checkout is
+  # thrown away. The build runs first because it type checks against the
+  # installed SDK and Nest types. Floors are old enough to pass bun's
+  # minimumReleaseAge; "latest" writes the range, so bun picks the newest
+  # release that is at least that old.
+  peers:
+    name: peers · ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [floor, latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun scripts/peer-matrix.ts ${{ matrix.target }}
+      - run: bun install
+      - name: show the installed peers
+        run: bun pm ls --all 2>/dev/null | grep -E '@aws-sdk/(client-s3|s3-request-presigner|s3-presigned-post)@|[ /]ioredis@|@nestjs/(common|core)@' | sort -u
+      - run: bun run build
+      - run: bun run --filter './packages/uploads-*' test
+
   # The integration suites against the real services in docker-compose.yml:
   # RustFS (conformance through both binds, the bucket report, the lifecycle
   # end to end, SSE-S3), s3rver (a smoke test only), clamd (a one-line

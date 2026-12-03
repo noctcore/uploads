@@ -72,6 +72,8 @@ bun run services:down
 | Formatting, types, lint, API report, runtime deps, workflows, package shape | `build · lint · typecheck · package shape` | `bun run gate` (first eight steps) |
 | Unit and type tests | `test`, `test · windows` | `bun run test` |
 | Integration on real services | `integration · rustfs · s3rver · clamd · redis` | `bun run services:up && bun run test:integration` |
+| Peer ranges: the lowest and the newest AWS SDK, ioredis and Nest | `peers · floor`, `peers · latest` | `bun scripts/peer-matrix.ts floor` in a scratch copy, then `bun install`, `bun run build`, `bun run test` |
+| The `@noctcore/jobs` peer range holds the newest jobs release | `jobs peer range` (workflow `peer ranges`, also weekdays) | `bun scripts/check-jobs-peer.ts` |
 | A changeset on every package change | `changeset status` | `bun run changeset` |
 | CodeQL, dependency review | `codeql`, `dependency review` | CI only |
 
