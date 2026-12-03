@@ -4,6 +4,7 @@
 import type { IncomingMessage } from 'node:http';
 
 import { Controller } from '@nestjs/common';
+import { UploadsUnavailableError } from '@noctcore/uploads';
 import type { MemoryGrantStore, Policy, Uploads } from '@noctcore/uploads';
 import type { ScriptedScanner } from '@noctcore/uploads/testing';
 import express from 'express';
@@ -330,5 +331,51 @@ describe('ProxiedUploadRoute', () => {
         body: { error: { code: 'internal' } },
       });
     }
+  });
+
+  it('answers an outage thrown after the upload sealed as not retryable: the grant is spent', async () => {
+    @Controller('uploads')
+    class Recording extends ProxiedUploadRoute {
+      static where: 'allow' | 'accepted' = 'allow';
+
+      protected override allow(): boolean {
+        if (Recording.where === 'allow')
+          throw new UploadsUnavailableError('grant_store', 'limiter store down', {
+            retryable: true,
+          });
+
+        return true;
+      }
+
+      protected override accepted(): unknown {
+        throw new UploadsUnavailableError('object_store', 'row store down', { retryable: true });
+      }
+    }
+
+    const { url, grant } = await start({ route: Recording });
+
+    // Before anything ran the same outage is retryable: no grant was spent.
+    const early = await post(`${url}/uploads/document/${await grant()}`, octet(PDF.length), PDF);
+
+    expect(early).toMatchObject({
+      status: 503,
+      body: { error: { code: 'unavailable', retryable: true } },
+    });
+
+    Recording.where = 'accepted';
+
+    const secret = await grant();
+    const late = await post(`${url}/uploads/document/${secret}`, octet(PDF.length), PDF);
+
+    expect(late).toMatchObject({
+      status: 503,
+      headers: { connection: 'close' },
+      body: { error: { code: 'unavailable', retryable: false } },
+    });
+
+    // And it is true: the grant is gone.
+    const again = await post(`${url}/uploads/document/${secret}`, octet(PDF.length), PDF);
+
+    expect(again).toMatchObject({ status: 403, body: { error: { code: 'expired' } } });
   });
 });

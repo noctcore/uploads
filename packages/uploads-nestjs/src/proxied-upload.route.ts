@@ -206,7 +206,21 @@ export abstract class ProxiedUploadRoute {
 
     if (!result.ok) return refuse(response, refusalStatus(result.reason), result.reason);
 
-    send(response, 201, await this.accepted({ policy, result, grant, request }), false);
+    send(response, 201, await this.#accepted({ policy, result, grant, request }), false);
+  }
+
+  /**
+   * Runs the app's `accepted`. The upload is sealed and the grant spent by
+   * now, so an outage it throws (a delete or a read through the uploads
+   * instance) cannot be fixed by sending the same request again: the retry
+   * would meet an expired grant. It is answered as not retryable.
+   */
+  async #accepted(upload: AcceptedUpload): Promise<unknown> {
+    try {
+      return await this.accepted(upload);
+    } catch (error) {
+      throw error instanceof UploadsUnavailableError ? error.withRetryable(false) : error;
+    }
   }
 
   /**
@@ -226,6 +240,8 @@ export abstract class ProxiedUploadRoute {
    * grant is spent, and the sealed object is not deleted; nothing claims it
    * until the orphan reconciler finds it after its age floor. Keep the work
    * here small and retry-safe, or catch your own failure and answer with it.
+   * An `UploadsUnavailableError` thrown here is answered 503 with
+   * `retryable: false`, because the retry would find the grant spent.
    */
   protected accepted(upload: AcceptedUpload): unknown {
     const { key, size, type } = upload.result;
