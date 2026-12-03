@@ -58,7 +58,7 @@
     },
     "packages/uploads": {
       "name": "@noctcore/uploads",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "devDependencies": {
         "@types/node": "^22.20.5",
         "@vitest/coverage-v8": "^5.1.0",
@@ -69,9 +69,9 @@
     },
     "packages/uploads-nestjs": {
       "name": "@noctcore/uploads-nestjs",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
-        "@noctcore/uploads": "0.2.0",
+        "@noctcore/uploads": "0.3.0",
       },
       "devDependencies": {
         "@nestjs/common": "12.5.1",
@@ -102,9 +102,9 @@
     },
     "packages/uploads-redis": {
       "name": "@noctcore/uploads-redis",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
-        "@noctcore/uploads": "0.2.0",
+        "@noctcore/uploads": "0.3.0",
       },
       "devDependencies": {
         "@types/node": "^22.20.5",
@@ -120,9 +120,9 @@
     },
     "packages/uploads-s3": {
       "name": "@noctcore/uploads-s3",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
-        "@noctcore/uploads": "0.2.0",
+        "@noctcore/uploads": "0.3.0",
       },
       "devDependencies": {
         "@aws-sdk/client-s3": "3.1179.0",
