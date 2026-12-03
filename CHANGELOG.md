@@ -7,6 +7,52 @@ Every `@noctcore/uploads*` package shares one version, so one section covers all
 > [!WARNING]
 > Early 0.x releases are not meant for production apps yet.
 
+## 0.2.0 (2026-12-03)
+
+### Behaviour changes and actions needed
+
+- `@noctcore/uploads`, `@noctcore/uploads-nestjs`, `@noctcore/uploads-s3`: Make `purgeScope` erase a scope for real, let the orphan reconciler resume past its scan cap, and close the follow-ups from the core and Nest gates. ([#21](https://github.com/noctcore/uploads/pull/21))
+
+  **Behaviour change:** the `ObjectStore.deletePrefix` contract now promises that nothing stays readable under the prefix by any handle the store keeps, so a store that keeps object versions must delete every version and delete marker too (the S3 store does; custom adapters that keep versions must do the same). `purgeScope` also deletes the scope's staged objects under `stage/<policy>/<scope>/`, so its returned count includes them. On AWS a purge now needs `s3:GetBucketVersioning`, `s3:ListBucketVersions` and `s3:DeleteObjectVersion` as well, and fails without them; the `r2` profile never asks about versions.
+
+  **Action needed:** if you wrote an adapter for a versioned store, list and delete versions in `deletePrefix`; the conformance suite has a new case for it (pass `listAllVersions` in its context on a versioned store). On AWS, add the three version permissions to the credentials that purge. Erase in this order: revoke the principal's grants (epoch bump), `purgeScope`, then again after the longest grant TTL.
+
+  <details><summary>Details</summary>
+
+  `reconcile` takes `startAfter` and returns `resumeAfter`, and each uploads instance continues where its last run for the policy stopped, so a prefix above `orphans.scanCap` is covered over several runs.
+
+  The local disk store reports only failures on its own directories as a moved directory (and lock errors only on Windows), and no longer crashes when a body stream fails before the store reads it. A full window of non-text bytes is no longer taken for markup when sniffing text types. `ProxiedUploadRoute` keeps its route body in a `#handle` private name, so a subclass can define its own `handle`.
+
+  </details>
+
+- `@noctcore/uploads`, `@noctcore/uploads-nestjs`, `@noctcore/uploads-redis`: Settle the error contract (a refusal is a verdict on the upload, an outage throws one typed error, a spent grant comes back when nothing was sealed) and add `stat` and `delete` for one owned key. ([#22](https://github.com/noctcore/uploads/pull/22))
+
+  **Behaviour change:** a port that cannot answer (the object store, the grant store, the session epoch fence or the scanner) now throws `UploadsUnavailableError` with `source`, `retryable` and the raw error as `cause`, instead of the raw SDK error. A scanner that cannot judge a file is one of those outages: `scan_unavailable` is no longer a `CommitRefusal` or `ReceiveRefusal`, and the commit throws `UploadsUnavailableError` with `source: 'scanner'` (still never an acceptance). `ProxiedUploadRoute` answers every outage with 503 `{ error: { code: 'unavailable', retryable } }` instead of 500 `internal`, and `REFUSAL_STATUS` is now a partial table read through `refusalStatus(reason)`, which answers `DEFAULT_REFUSAL_STATUS` (422) for a reason it does not list. The staged object now lives until the verdict instead of being deleted right after the copy.
+
+  **Action needed:** replace checks for `reason === 'scan_unavailable'` with a catch of `UploadsUnavailableError` (answer 503, retry when `retryable` is true); if you index `REFUSAL_STATUS` yourself, call `refusalStatus(reason)`; keep a default branch when you switch over the refusal unions or `UploadsEvent`, which may gain members in a minor from now on.
+
+  <details><summary>Details</summary>
+
+  A grant spent by a commit that sealed nothing (`missing`, or an outage before anything sealed remained) is put back with its remaining TTL by the caller whose take won, so the client retries with the same grant and it still attaches at most once; the audit hook records `grant.restored` or `grant.restore_failed`.
+
+  `uploads.stat(policy, ownedKey)` returns the size, pinned type and last modified time of one sealed object (or null), and `uploads.delete(policy, ownedKey)` deletes it and says whether it existed; both refuse a raw key, like downloads. The grant store conformance suite has a case for putting a taken grant back, and the object store suite checks that `lastModified` is a valid date.
+
+  </details>
+
+- `@noctcore/uploads`, `@noctcore/uploads-nestjs`, `@noctcore/uploads-s3`: Close the follow-ups from the error contract and erasure gates: `ObjectStore.delete` now erases every version of the key, and `UploadsEvent` gains `grant.restore_skipped`. ([#25](https://github.com/noctcore/uploads/pull/25))
+
+  **Behaviour change:** minor because a port promise changes: `ObjectStore.delete` now says that a store keeping object versions erases every version and delete marker of the key (and only that key), like `deletePrefix`, and the audit hook's `UploadsEvent` gains `grant.restore_skipped`. The S3 store's `delete` reads the bucket's versioning first and, on a versioned bucket (or one whose versioning it cannot read), deletes by version id instead of adding a delete marker, so `purgeScope`, `uploads.delete`, `reconcile`, `sweepStaged` and the cleanup of a copy after a refused upload now need `s3:GetBucketVersioning`, `s3:ListBucketVersions` and `s3:DeleteObjectVersion` on AWS, also on an unversioned bucket whose credentials cannot read its versioning (unreadable counts as versioned); the `r2` profile never calls them. `purgeScope` and `uploads.delete` throw without them, but `reconcile` and `sweepStaged` do not: each failure becomes a `cleanup.failed` event and a `failed` count, so orphans can quietly stop being collected.
+
+  **Action needed:** check the permissions before upgrading and alert on `cleanup.failed`. Add `s3:GetBucketVersioning`, `s3:ListBucketVersions` and `s3:DeleteObjectVersion` to the credentials, and if you wrote an adapter for a versioned store, delete every version of the key in `delete` (the conformance suite has a new case; pass `listAllVersions` in its context).
+
+  <details><summary>Details</summary>
+
+  `ProxiedUploadRoute` answers an `UploadsUnavailableError` thrown by `accepted` as 503 with `retryable: false`, because the upload is sealed and the grant spent. `createUploads` types a failing `store.inspect` as `UploadsUnavailableError`. A grant that expired before it could be put back is audited as `grant.restore_skipped`. The S3 `deletePrefix` count no longer counts a key twice when its versions straddle a page.
+
+  The docs now say what `retryable` can and cannot promise (a lost Redis reply, work after a commit), which errors are not typed (your audit hook and `ClaimIndex`), and what the epoch bump covers before `purgeScope`. The example app logs a failed delete after a commit instead of answering 503, and its filter no longer writes into a response that already started.
+
+  </details>
+
 ## 0.1.0 (2026-12-02)
 
 ### New

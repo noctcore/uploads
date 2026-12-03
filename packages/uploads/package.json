@@ -1,6 +1,6 @@
 {
   "name": "@noctcore/uploads",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Safe uploads for Node: single-use grants, a sealed copy, a content sniff, a malware scan and a sweep, so the app never sees bytes in a final key that were not checked.",
   "license": "MIT",
   "type": "module",
