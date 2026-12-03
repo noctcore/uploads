@@ -368,6 +368,72 @@ describe('delete', () => {
     await expect(store.delete('p/a')).rejects.toThrow(/versions remain/u);
   });
 
+  it('asks once across many deletes once the bucket answered versioned, and keeps asking while it did not', async () => {
+    const versioned = storeWith({
+      GetBucketVersioningCommand: () => ({ Status: 'Enabled' }),
+      ListObjectVersionsCommand: () => ({}),
+    });
+
+    for (const key of ['p/a', 'p/b', 'p/c']) await versioned.store.delete(key);
+
+    expect(
+      versioned.calls.filter((call) => call.command === 'GetBucketVersioningCommand'),
+    ).toHaveLength(1);
+
+    // Never versioned can still be turned on later, and an unreadable answer is no answer.
+    const never = storeWith({
+      GetBucketVersioningCommand: () => ({}),
+      DeleteObjectCommand: () => ({}),
+    });
+
+    for (const key of ['p/a', 'p/b']) await never.store.delete(key);
+
+    expect(
+      never.calls.filter((call) => call.command === 'GetBucketVersioningCommand'),
+    ).toHaveLength(2);
+  });
+
+  it('erases a key whose versions fill more than one page', async () => {
+    const live = Array.from({ length: 2500 }, (_, index) => `v${index}`);
+
+    const { store } = storeWith({
+      GetBucketVersioningCommand: () => ({ Status: 'Enabled' }),
+      ListObjectVersionsCommand: (input) => {
+        const page = live.slice(0, Number(input['MaxKeys']));
+
+        return {
+          Versions: page.map((VersionId) => ({ Key: 'p/a', VersionId })),
+          IsTruncated: live.length > page.length,
+        };
+      },
+      DeleteObjectsCommand: (input) => {
+        const ids = (input['Delete'] as { Objects: { VersionId: string }[] }).Objects.map(
+          (object) => object.VersionId,
+        );
+
+        for (const id of ids) live.splice(live.indexOf(id), 1);
+
+        return {};
+      },
+    });
+
+    await store.delete('p/a');
+
+    expect(live).toEqual([]);
+  });
+
+  it('throws, naming the key, when DeleteObjects answers an error for a version', async () => {
+    const { store } = storeWith({
+      GetBucketVersioningCommand: () => ({ Status: 'Enabled' }),
+      ListObjectVersionsCommand: () => ({ Versions: [{ Key: 'p/a', VersionId: 'v1' }] }),
+      DeleteObjectsCommand: () => ({ Errors: [{ Key: 'p/a', Code: 'AccessDenied' }] }),
+    });
+
+    await expect(store.delete('p/a')).rejects.toThrow(
+      /delete p\/a: 1 object\(s\) were not deleted.*AccessDenied/u,
+    );
+  });
+
   it('never asks R2 about versions: one plain delete', async () => {
     const stub = stubClient({
       GetBucketVersioningCommand: fail(s3Error(403, 'AccessDenied')),
