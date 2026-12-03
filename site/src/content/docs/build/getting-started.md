@@ -142,8 +142,10 @@ const info = await uploads.stat(avatar, key); // { key, size, type, lastModified
 const existed = await uploads.delete(avatar, key); // false when it was already gone
 ```
 
-Move your row first, then delete the old object: a failed delete leaves an orphan for the
-reconciler, never a row that points at nothing.
+Move your row first, then delete the old object (on a versioned bucket that erases every version
+of the key): a failed delete leaves an orphan for the reconciler, never a row that points at
+nothing. Catch the outage after the commit: the grant is spent, so a 503 would send the client to
+retry a commit that cannot succeed again.
 
 ## 6. Sweep
 

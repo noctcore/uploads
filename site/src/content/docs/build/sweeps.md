@@ -86,8 +86,12 @@ listed it. So erase in this order:
 2. Call `purgeScope`.
 3. Wait out the longest grant TTL (the window in which an already signed URL can still write into
    `stage/`), then call `purgeScope` again, or let `sweepStaged` and the orphan reconciler collect
-   what lands there later. Staged objects are never served and the sealed prefix cannot grow once
-   the epoch moved, so the window is bounded by the TTL.
+   what lands there later. Staged objects are never served. The epoch is per principal, so
+   this order covers a scope only when the scope is that user (scope equals user id, as in the
+   examples): a scope shared by several principals keeps accepting the others' grants. After the
+   bump no new commit starts for that principal, but a commit already past its epoch check can
+   still seal one object, which the second purge (or the reconciler) collects, so the window is
+   bounded by the TTL plus one in-flight commit.
 
 On a versioned bucket (versioning `Enabled` or `Suspended`) the S3 store lists every object version
 and delete marker under the prefix and deletes them by version id, so nothing of the scope stays
@@ -97,13 +101,16 @@ versioning and is never asked about it), delete the current objects as before. T
 version path needs are listed under [Object stores](../stores/#erasing-a-prefix).
 
 What it cannot do: backups, replicas and snapshots of the bucket, a CDN cache that already holds a
-download, and copies your own code made elsewhere. A plain `delete` on a versioned bucket (the
-orphan reconciler's, or the one that removes a sealed copy a check refused) only hides the object
-behind a delete marker and keeps its bytes as a noncurrent version. The package serves nothing by
-version id, and `purgeScope` removes those versions later, but they stay in the bucket until then
-or until a `NoncurrentVersionExpiration` rule removes them, which is why the boot check asks for
-one on `stage/`. A refused sealed copy is therefore not erased at refusal time on a versioned
-bucket.
+download, and copies your own code made elsewhere.
+
+Deleting one key erases it the same way: the S3 store's `delete` (behind `uploads.delete`, the
+orphan reconciler and the removal of a sealed copy a check refused) reads the bucket's versioning
+first and, on a versioned bucket, removes every version and delete marker of exactly that key, never
+a neighbour that merely shares its start. It needs the same permissions as a purge and follows the
+same rule for R2 (never asked about versions), at the price of one GetBucketVersioning call per
+delete. A refused sealed copy is therefore erased at refusal time on a versioned bucket too.
+The boot check still asks for a `NoncurrentVersionExpiration` rule on `stage/`, because the
+bucket's own expiry rule (which no delete of the package triggers) only adds delete markers.
 
 ## On @noctcore/jobs
 

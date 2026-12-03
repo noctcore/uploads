@@ -54,8 +54,26 @@ try {
 | Field | Value |
 | --- | --- |
 | `source` | `object_store`, `grant_store`, `fence` or `scanner`. A scan that failed because the store's bytes stopped arriving is `object_store`. |
-| `retryable` | True when the same call with the same input can succeed once the port is back: no grant was spent, or the spent grant was put back. False when a spent grant could not be put back; the client starts over with a new intent. |
+| `retryable` | True when the same call with the same input can succeed once the port is back: no grant was spent, or the spent grant was put back. False when a spent grant could not be put back (or had expired meanwhile); the client starts over with a new intent. See the caveats below. |
 | `cause` | The raw error of the port, for your logs. |
+
+Two caveats on `retryable`:
+
+- On Redis, a `take` whose reply is lost (the connection drops after the server ran it) throws
+  `retryable: true` although the grant is already gone. It fails closed: the retry finds an
+  unknown grant and gets an `expired` refusal, and the client starts over with a new intent. Treat
+  `retryable` as "worth trying once", not as a promise that the same grant still works.
+- After a commit succeeded, the grant is spent whatever happens next. An `UploadsUnavailableError`
+  from your own follow-up work (deleting the replaced file, a read through the instance inside
+  `accepted`) says nothing about the grant: `ProxiedUploadRoute` answers it `retryable: false`
+  from `accepted`, and in your own code catch it, log it and let the orphan reconciler finish the
+  job, as the example app does.
+
+Only the package's own ports are typed. What your own code supplies is not wrapped: the audit hook
+(your `record`) and the `ClaimIndex` you pass to `reconcile` throw what they throw, because only you
+can say what their failure means. A `claimed` that throws stops the run before anything is deleted,
+and the raw error reaches your scheduler. During boot, a store whose `inspect` fails also throws
+`UploadsUnavailableError` from `createUploads`.
 
 A scanner that cannot judge a file (down, timed out, over its stream limit, an answer it does not
 understand) is an outage, not a refusal: it throws with `source: 'scanner'`. It still fails
@@ -76,8 +94,9 @@ It is never put back after an acceptance, after any other refusal (`expired`, `s
 `signature`, `changed`, `infected`, `length`), or when the sealed copy could not be deleted (the
 outage then has `retryable: false`). Only the caller whose take won puts it back, and the next
 commit runs every check again on a new sealed copy, so a grant still attaches at most once (attack
-U7). The audit hook records `grant.restored`, or `grant.restore_failed` when the grant store
-refused it.
+U7). The audit hook records `grant.restored`; `grant.restore_failed` when the grant store refused
+it; and `grant.restore_skipped` when the grant had expired before it could be put back (nothing was
+left to restore, and the outage is `retryable: false`).
 
 ## The unions grow
 
