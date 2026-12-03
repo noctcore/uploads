@@ -12,6 +12,7 @@
  * or fence switched off) are recorded as `config.asserted` events.
  */
 import { UploadsConfigError } from './errors';
+import { guardStore } from './outage';
 import { longestGrantTtl, STAGE_PREFIX, type Policy } from './policy';
 import type { AuditHook } from './ports/audit';
 import type { EpochFence } from './ports/epoch-fence';
@@ -185,7 +186,7 @@ async function checkProduction(input: BootInput): Promise<void> {
   // Allowlists: only the one good answer passes. A store that returns null,
   // {}, 'unknown' or 'Absent' has not said the bucket is safe.
   const needsReport = input.lifecycle === 'checked' || input.bucketAccess === 'checked';
-  const report: unknown = needsReport ? await store.inspect(`${STAGE_PREFIX}/`) : null;
+  const report: unknown = needsReport ? await guardStore(store).inspect(`${STAGE_PREFIX}/`) : null;
 
   const answers = (typeof report === 'object' && report !== null ? report : {}) as Partial<
     Record<'stageExpiration' | 'publicAccess', unknown>

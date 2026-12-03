@@ -62,6 +62,17 @@ export type UploadsEvent =
       readonly expiresAt: number;
     }
   | {
+      /**
+       * A spent grant that should have been put back had expired meanwhile, so
+       * there was nothing to put back; the client starts over with an intent.
+       */
+      readonly type: 'grant.restore_skipped';
+      readonly policy: string;
+      readonly principalId: string;
+      readonly scope: string;
+      readonly reason: string;
+    }
+  | {
       /** A spent grant that should have been put back could not be; the client starts over. */
       readonly type: 'grant.restore_failed';
       readonly policy: string;
