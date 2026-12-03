@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun scripts/changelog.ts && ASTRO_TELEMETRY_DISABLED=1 astro dev",
-    "docs:build": "bun scripts/changelog.ts && ASTRO_TELEMETRY_DISABLED=1 astro build && bun scripts/check-build.ts",
+    "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
+    "docs:build": "ASTRO_TELEMETRY_DISABLED=1 astro build && bun scripts/check-build.ts",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
-    "typecheck": "bun scripts/changelog.ts && ASTRO_TELEMETRY_DISABLED=1 astro sync && tsc --noEmit",
+    "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro sync && tsc --noEmit",
     "test": "bun test scripts"
   },
   "dependencies": {

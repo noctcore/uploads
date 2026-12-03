@@ -1,0 +1,63 @@
+---
+/**
+ * One changelog entry: the one-line summary, the packages it touches, links
+ * (PR, issues, the docs page, the commit) and the full text collapsed.
+ * Markdown is rendered by changelog/markdown.ts, which lets no raw HTML through.
+ */
+import { shortName, type Entry } from '@noctcore/harness/release-notes';
+import { capitalise, renderBlock, renderInline } from '../../changelog/markdown';
+import { config } from '../../changelog/releases';
+
+interface Props {
+  entry: Entry;
+}
+
+const { entry } = Astro.props;
+const REPO = `https://github.com/${config.repo}`;
+const base = import.meta.env.BASE_URL.replace(/\/$/u, '');
+
+const packages =
+  entry.packages.length === 0
+    ? []
+    : entry.packages.length === config.packages.length && config.packages.length > 2
+      ? [`All ${config.packages.length} packages`]
+      : entry.packages.map(shortName);
+
+const full = [
+  entry.behaviourChange && `**Behaviour change.** ${capitalise(entry.behaviourChange)}`,
+  entry.actionNeeded && `**Action needed.** ${capitalise(entry.actionNeeded)}`,
+  entry.body,
+]
+  .filter(Boolean)
+  .join('\n\n');
+const hasDetails = full !== '' || Boolean(entry.commit);
+---
+
+<li class="nc-cl-entry">
+  <p class="nc-cl-line" set:html={renderInline(entry.summary)} />
+  <p class="nc-cl-meta">
+    {packages.map((name) => <span class="nc-cl-pkg">{name}</span>)}
+    {entry.pr !== null && <a href={`${REPO}/pull/${entry.pr}`}>#{entry.pr}</a>}
+    {
+      entry.issues.map((issue) => (
+        <a href={`${REPO}/issues/${issue}`}>
+          <span class="nc-cl-closes">closes&nbsp;</span>#{issue}
+        </a>
+      ))
+    }
+    {entry.docs && <a href={entry.docs.startsWith('/') ? `${base}${entry.docs}` : entry.docs}>Docs</a>}
+  </p>
+  {
+    hasDetails && (
+      <details class="nc-cl-details">
+        <summary>Full text</summary>
+        <div class="nc-cl-prose" set:html={renderBlock(full)} />
+        {entry.commit && (
+          <p class="nc-cl-commit">
+            Commit <a href={`${REPO}/commit/${entry.commit}`}>{entry.commit.slice(0, 7)}</a>
+          </p>
+        )}
+      </details>
+    )
+  }
+</li>
