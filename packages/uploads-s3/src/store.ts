@@ -531,8 +531,12 @@ export class S3ObjectStore implements ObjectStore {
 
       // A key counts once when its current version is an object (not a delete
       // marker), the same keys an unversioned bucket would have listed.
-      for (const version of page.Versions ?? []) {
-        if (version.IsLatest === true && (seenThrough === undefined || version.Key! > seenThrough))
+      for (const { Key, IsLatest } of page.Versions ?? []) {
+        if (
+          IsLatest === true &&
+          Key !== undefined &&
+          (seenThrough === undefined || Key > seenThrough)
+        )
           keys += 1;
       }
 

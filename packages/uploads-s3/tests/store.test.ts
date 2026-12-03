@@ -345,6 +345,7 @@ describe('delete', () => {
       ],
       Quiet: true,
     });
+
     expect(calls.map((call) => call.command)).not.toContain('DeleteObjectCommand');
   });
 
@@ -497,6 +498,7 @@ describe('deletePrefix', () => {
         ListObjectVersionsCommand: (input) => {
           const page = live.slice(0, Number(input['MaxKeys']));
           const latest = new Set<string>();
+
           const view = page.map((entry) => {
             const first = !latest.has(entry.Key);
 
