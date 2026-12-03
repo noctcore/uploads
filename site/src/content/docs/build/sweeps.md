@@ -71,7 +71,8 @@ metrics.
 policy at the moment it runs and returns how many keys held a current object. It deletes the sealed
 objects under the policy's prefix and the staged objects of the same scope under
 `stage/<policy>/<scope>/`. It throws when any delete fails, and resolving means nothing of the scope
-was left under those two prefixes when it finished listing them.
+was left under those two prefixes when it finished listing them. When the store cannot answer (an outage, a refused credential),
+it throws `UploadsUnavailableError` with its `retryable` flag; the purge is safe to run again.
 
 That is a statement about the bucket at that moment, not about the account's uploads. An upload in
 flight can still write after it: a presigned URL or POST policy the scope already holds can put an
