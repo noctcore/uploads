@@ -518,6 +518,7 @@ export function objectStoreConformance(
           left.every((entry) => entry.startsWith(`${base}/a.bin.bak`)),
           `versions of the deleted key remain: ${left.join(', ')}`,
         );
+
         assert.equal(await store.head(`${base}/a.bin`), null);
         assert.equal(await store.readRange(`${base}/a.bin`, 4, first.etag), 'changed');
         assert.notEqual(await store.head(`${base}/a.bin.bak`), null);

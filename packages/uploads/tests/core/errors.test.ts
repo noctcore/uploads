@@ -239,6 +239,7 @@ describe('a spent grant is put back when nothing was sealed', () => {
     expect(r.audit.ofType('grant.restore_skipped')).toMatchObject([
       { policy: 'avatar', principalId: 'user-1', reason: 'object_store' },
     ]);
+
     expect(r.audit.ofType('grant.restore_failed')).toEqual([]);
   });
 

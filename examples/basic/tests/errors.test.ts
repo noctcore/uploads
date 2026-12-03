@@ -29,6 +29,7 @@ describe('UploadsUnavailableFilter', () => {
     );
 
     expect(written['status']).toBe(503);
+
     expect(JSON.parse(String(written['body']))).toEqual({
       error: { code: 'unavailable', retryable: true },
     });

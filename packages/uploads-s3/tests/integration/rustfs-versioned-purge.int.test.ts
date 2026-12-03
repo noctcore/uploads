@@ -123,7 +123,9 @@ describeWith(RUSTFS_ENDPOINT, 'RustFS versioned bucket erasure', (endpoint) => {
     expect((await versionsUnder(client, bucket, 'k/a.bin')).map((entry) => entry.key)).toEqual([
       'k/a.bin.bak',
     ]);
+
     expect(await store.head('k/a.bin')).toBeNull();
+
     await expect(
       client.send(
         new GetObjectCommand({ Bucket: bucket, Key: 'k/a.bin', VersionId: old?.versionId }),
