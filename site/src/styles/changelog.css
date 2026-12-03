@@ -446,6 +446,11 @@
   color: var(--nc-text-strong);
 }
 
+/* DM Mono is loaded at 400 and 500 only; inherited 600 would be synthesised bold. */
+.nc-cl .nc-cl-todo__what code {
+  font-weight: 400;
+}
+
 .nc-cl-todo .nc-cl-prose + .nc-cl-prose {
   margin-top: 0.6rem;
 }
