@@ -16,18 +16,22 @@ on:
     branches: [main]
     paths:
       - 'site/**'
-      # The API reference, the typechecked samples and the changelog come from these.
+      # The API reference and the typechecked samples come from these.
       - 'packages/*/src/**'
-      - 'packages/uploads/CHANGELOG.md'
+      # The changelog page reads the release data and the package changelogs.
+      - 'changelog/**'
+      - 'packages/*/CHANGELOG.md'
       - 'package.json'
       - 'bun.lock'
       - '.github/workflows/docs.yml'
   pull_request:
     paths:
       - 'site/**'
-      # The API reference, the typechecked samples and the changelog come from these.
+      # The API reference and the typechecked samples come from these.
       - 'packages/*/src/**'
-      - 'packages/uploads/CHANGELOG.md'
+      # The changelog page reads the release data and the package changelogs.
+      - 'changelog/**'
+      - 'packages/*/CHANGELOG.md'
       - 'package.json'
       - 'bun.lock'
       - '.github/workflows/docs.yml'
@@ -61,7 +65,7 @@ jobs:
       # astro sync, the site's own types, and every sample under site/snippets
       # against the package sources.
       - run: bun run --filter '@noctcore/uploads-docs' typecheck
-      # The link checker's and the changelog generator's own tests.
+      # The link checker's and the changelog checks' own tests.
       - run: bun run --filter '@noctcore/uploads-docs' test
       # astro build -> scripts/check-build.ts (index exists, every path under /uploads/).
       - run: bun run docs:build

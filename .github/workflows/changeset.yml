@@ -35,3 +35,9 @@ jobs:
       - run: bunx changeset status --since="origin/$BASE_REF"
         env:
           BASE_REF: ${{ github.base_ref }}
+      - run: bun run check:changesets
+      - name: Dry run the version step
+        run: |
+          printf -- "---\n'@noctcore/uploads': patch\n---\n\nA throwaway entry for the version dry run.\n" > .changeset/zz-version-dry-run.md
+          bun run version-packages
+          git status --short
