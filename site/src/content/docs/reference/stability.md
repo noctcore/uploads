@@ -34,8 +34,8 @@ line in the changeset.
 - **The conformance suites.** `@noctcore/uploads/testing` is how a store adapter proves it keeps the
   contract. A new required case that fails an adapter that passed before is breaking.
 
-Not breaking: bug fixes that make a check stricter than its documented behaviour, error message
-text, the exact bytes of a presigned URL, and anything in the docs marked internal.
+Not breaking: bug fixes that make an upload check stricter than its documented behaviour (a boot
+refusal or a refusal reason is never covered by this, see above), error message text, the exact bytes of a presigned URL, and anything in the docs marked internal.
 
 ## Deprecation policy
 
@@ -58,16 +58,19 @@ cycle. The steps:
 
 ## Support matrix
 
-"Declared" is what `engines` and `peerDependencies` let you install. "Tested" is what the repository runs. The integration suites (real services in containers) run on
-the versions in the last column only; the floors of the SDK, ioredis and Nest ranges are covered by
-the unit and presign tests and the declaration build, run at the floor and at the latest version.
+"Declared" is what `engines` and `peerDependencies` let you install. "Tested" is what the repository
+runs. Two CI jobs, `peers · floor` and `peers · latest`, install the oldest and the newest version
+each peer range allows, build, and run the unit and presign tests of the `uploads-*` packages; each
+job prints the installed versions. The integration suites (real services in containers) run on the
+lockfile versions only. The newest versions are those at least three days old, so they move; the
+numbers below are from the run of 2026-12-03.
 
 | Component | Declared | Tested |
 | --- | --- | --- |
 | Node.js | `>=22` | The runner's default Node (the jobs do not pin or matrix it); the release job builds on Node 24. 22 and 24 as separate legs are not run |
-| NestJS (`uploads-nestjs`) | `@nestjs/common` and `@nestjs/core` `>=11.0.0 <13` | Unit tests and the declaration build at 11.0.0 and at latest (12.5.1 in the lockfile) |
-| AWS SDK v3 (`uploads-s3`) | `client-s3`, `s3-presigned-post`, `s3-request-presigner` `>=3.729.0 <4` | Unit and presign tests and the declaration build at 3.729.0 and at latest; integration on 3.1179.0 |
-| ioredis (`uploads-redis`) | `>=5.4.0 <7` | Unit tests and the declaration build at 5.4.0 and at latest; integration on 5.11.1. Version 6 is inside the range and is not tested |
+| NestJS (`uploads-nestjs`) | `@nestjs/common` and `@nestjs/core` `>=11.0.0 <13` | Floor leg 11.0.0; latest leg 12.6.3; integration on the lockfile's 12.5.1 |
+| AWS SDK v3 (`uploads-s3`) | `client-s3`, `s3-presigned-post`, `s3-request-presigner` `>=3.729.0 <4` | Floor leg 3.729.0; latest leg 3.1181.0; integration on the lockfile's 3.1179.0 |
+| ioredis (`uploads-redis`) | `>=5.4.0 <7` | Floor leg 5.4.0; latest leg 6.1.0 (so 6 is tested through unit tests only); integration on the lockfile's 5.11.1 |
 | Redis (grant store) | 6.2 or later | Integration on 6.2 and 7.4, on Linux |
 | ClamAV (`@noctcore/uploads/clamd`) | clamd 0.103 or later, 1.x | 1.5; 0.103 rests on the documented defaults in [Scanning](../../build/scanning/) |
 | Object stores | AWS S3, Cloudflare R2, RustFS | RustFS in CI; AWS and R2 by the owner-run [store probe](../../build/stores/#proving-a-store-the-store-probe); s3rver is a smoke test only |
