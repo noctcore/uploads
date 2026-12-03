@@ -6,18 +6,26 @@ publishing (GitHub OIDC), so there is no npm token anywhere, and every version c
 
 ## The flow
 
-1. **Pull requests carry a changeset.** A PR that changes the package runs `bun run changeset`; a
-   PR that releases nothing runs `bun run changeset --empty`. The `changeset status` check
-   enforces it.
+1. **Pull requests carry a changeset.** A PR that changes the package runs `bun run changeset` and
+   writes the entry in the format of [.changeset/README.md](.changeset/README.md); a PR that
+   releases nothing runs `bun run changeset --empty`. The `changeset status` check enforces it, and
+   `bun run check:changesets` fails an entry that breaks the format.
 2. **Merging to `main` opens or updates the "Version Packages" PR.** The workflow runs
-   `changeset version` (through `bun run version-packages`), which bumps the version and writes the
-   CHANGELOG, then refreshes `bun.lock`.
+   `bun run version-packages`, which runs `harness release-notes version`: it bumps the version,
+   writes the package CHANGELOGs, records the version in `changelog/releases.json` and rewrites the
+   root `CHANGELOG.md`, then refreshes `bun.lock`. The PR shows the exact notes.
 3. **Review the Version Packages PR.** Check the version and the changelog text. Edit a changeset on
    `main` if the wording is wrong, and the PR updates itself.
 4. **Merging the Version Packages PR publishes.** With no changesets pending, the workflow builds
    and tests, then runs `bun run release` (`changeset publish`). The new version goes to npm with
-   provenance, and the workflow pushes a `@noctcore/uploads@<version>` tag and creates a GitHub
-   release for it.
+   provenance, the workflow pushes a `@noctcore/uploads@<version>` tag for each package, and one
+   GitHub release `v<version>` covers all four packages (one version, so one release), with the
+   behaviour changes and actions needed first. The docs changelog page (`/changelog/`) is rebuilt
+   from the same data file.
+
+If the publish worked but the GitHub release was not created, run the `release` workflow by hand
+from `main`: with nothing pending, it creates the missing release for the newest version when every
+per-package tag of it exists, and does nothing when the release is already there.
 
 The release job runs only on `main`. Never run `npm publish` by hand for a real version and never
 push release tags by hand. If a run fails halfway, re-run the failed workflow: `changeset publish`

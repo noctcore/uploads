@@ -77,8 +77,11 @@ bun run services:down
 
 ## Changesets
 
-A pull request that changes a published package carries a changeset (`bun run changeset`).
-Changes that release nothing opt out with `bun run changeset --empty`.
+A pull request that changes a published package carries a changeset (`bun run changeset`) written
+for someone reading the changelog, in the entry format of [.changeset/README.md](.changeset/README.md):
+a one-line summary, then the optional `Behaviour change:`, `Action needed:` and `Docs:` paragraphs.
+`bun run check:changesets` checks it. Changes that release nothing opt out with
+`bun run changeset --empty`.
 
 ## Releasing
 
