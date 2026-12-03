@@ -1,0 +1,63 @@
+{
+  "versions": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-02",
+      "entries": [
+        {
+          "kind": "new",
+          "packages": ["@noctcore/uploads"],
+          "bump": "minor",
+          "summary": "Add the core: `definePolicy`, `createUploads` with the intent, commit and proxied receive lifecycle, the sealed-copy check with a 64-byte signature table, keys built only by the package with `parseKey(...).ownedBy`, pinned downloads that take only an owned key, `displayName`, the staged sweep and the orphan reconciler, boot refusals for unsafe configuration, the frozen `ObjectStore` and `GrantStore` ports with their conformance suites (`@noctcore/uploads/testing`), memory and local-disk stores for development, and a clamd scanner (`@noctcore/uploads/clamd`).",
+          "behaviourChange": null,
+          "actionNeeded": null,
+          "docs": null,
+          "body": "",
+          "pr": 1,
+          "issues": [],
+          "commit": "7b83782e45327ca4e33781e88ebc50ba93a4f9ca"
+        },
+        {
+          "kind": "new",
+          "packages": ["@noctcore/uploads-nestjs"],
+          "bump": "minor",
+          "summary": "Add the NestJS module: `UploadsModule.forRoot` and `forRootAsync` create the uploads service once and stop the boot when the core refuses the configuration; `ProxiedUploadRoute` is the proxied byte route (`POST :policy/:grant`, raw `application/octet-stream` with an exact length, the grant as its credential so the route is `@Public()` while CSRF stays on, a 500 without spending the grant when a body parser read the body first, `allow` and `accepted` hooks); `fenceFromAuth(auth)` connects the session epoch of `@noctcore/auth`; and `@noctcore/uploads-nestjs/sweeps` registers `uploads.staged` and `uploads.orphans.<policy>` as `@noctcore/jobs` sweeps, so one replica runs each tick.",
+          "behaviourChange": null,
+          "actionNeeded": null,
+          "docs": null,
+          "body": "",
+          "pr": 7,
+          "issues": [],
+          "commit": "5132d2bc6c538e9dd8d71107c45b618a5be28c9a"
+        },
+        {
+          "kind": "new",
+          "packages": ["@noctcore/uploads-redis"],
+          "bump": "minor",
+          "summary": "Add the Redis grant store: `redisGrantStore(redis)` writes each grant once with its TTL (`SET NX PX`) and spends it with one `GETDEL`, under a configurable key prefix.",
+          "behaviourChange": null,
+          "actionNeeded": null,
+          "docs": null,
+          "body": "Add the Redis grant store: `redisGrantStore(redis)` writes each grant once with its TTL (`SET NX PX`) and spends it with one `GETDEL`, under a configurable key prefix. Redis older than 6.2 is refused with a clear error at the first call or at `verify()`.",
+          "pr": 4,
+          "issues": [],
+          "commit": "d9521a4dd9dc0aa627026dc153338d533d92b311"
+        },
+        {
+          "kind": "new",
+          "packages": ["@noctcore/uploads-s3"],
+          "bump": "minor",
+          "summary": "Add the S3 object store: `createS3Client` (connection and socket inactivity timeouts, checksums only where required) and `s3Store` with the `aws`, `r2` and `rustfs` profiles and the development-only `s3rver` profile.",
+          "behaviourChange": null,
+          "actionNeeded": null,
+          "docs": null,
+          "body": "Add the S3 object store: `createS3Client` (connection and socket inactivity timeouts, checksums only where required) and `s3Store` with the `aws`, `r2` and `rustfs` profiles and the development-only `s3rver` profile. Presigned uploads use the strongest bind each store enforces: a POST policy pinning the exact size, key and type, or a PUT that signs `content-length`, `content-type`, `content-md5` and `if-none-match: *`. Reads and copies are pinned to the ETag, `inspect()` reports the `stage/` expiration rule (a dated rule only once its date has come, by the store's `clock` option, and on a versioned bucket only when the same rule expires every noncurrent version too) and public access without guessing, and `scripts/store-probe.ts` runs the conformance suite against a real R2 or AWS bucket.",
+          "pr": 4,
+          "issues": [],
+          "commit": "fb34abc17b8974baddb4f1886d8ab22f9ac41177"
+        }
+      ]
+    }
+  ],
+  "summarised": null
+}
