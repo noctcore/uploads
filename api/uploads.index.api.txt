@@ -12,6 +12,16 @@
       "default": "./dist/index.cjs"
     }
   },
+  "./internal": {
+    "import": {
+      "types": "./dist/internal.d.ts",
+      "default": "./dist/internal.js"
+    },
+    "require": {
+      "types": "./dist/internal.d.cts",
+      "default": "./dist/internal.cjs"
+    }
+  },
   "./clamd": {
     "import": {
       "types": "./dist/clamd.d.ts",
@@ -38,25 +48,18 @@
 ## runtime exports
 DEFAULT_DOWNLOAD_TTL
 DEFAULT_GRANT_TTL
-ExactLengthGuard
-LengthMismatchError
 LocalDiskStore
 MAX_DOWNLOAD_TTL
 MAX_GRANT_TTL
 MemoryGrantStore
 MemoryObjectStore
-PROXIED_GRANT_TTL
 SNIFFABLE_TYPES
-SNIFF_BYTES
-STAGE_PREFIX
 UploadsConfigError
 UploadsUnavailableError
 UploadsUsageError
-contentDisposition
 createUploads
 definePolicy
 displayName
-downloadHeaders
 hours
 kib
 localDiskStore
@@ -67,7 +70,6 @@ minutes
 parseKey
 seconds
 silentAudit
-sniff
 systemClock
 unsniffable
 
@@ -92,7 +94,6 @@ CommitInput [interface]
     readonly principalId: string
 CommitRefusal [type] = 'expired' /** Nothing was uploaded under the grant. */ | 'missing' /** The stored size is not the declared size. */ | 'size' /** The bytes are a type the policy does not admit, or a type a browser would execute. */ | 'type' /** The bytes do not start like any sniffed type the policy admits. */ | 'signature' /** The object changed while it was being checked. */ | 'changed' | 'infected'
 CommitResult [type] = Accepted | Refused
-contentDisposition [function]: (disposition: "inline" | "attachment", name?: string) => string
 CopyOptions [interface]
     readonly contentType: string
     readonly ifMatch: string
@@ -101,7 +102,6 @@ DEFAULT_DOWNLOAD_TTL [const]: number
 DEFAULT_GRANT_TTL [const]: number
 definePolicy [function]: (name: string, options: PolicyOptions) => Policy
 displayName [function]: (raw: unknown, fallback?: string) => string
-downloadHeaders [function]: (contentType: string, disposition: string, size: number) => Record<string, string>
 DownloadOptions [interface]
     readonly disposition?: 'inline' | 'attachment'
     readonly filename?: string
@@ -113,123 +113,6 @@ DownloadPins [interface]
 Environment [type] = 'production' | 'development' | 'test'
 EpochFence [interface]
     read(principalId: string): Promise<number>
-ExactLengthGuard [class]
-    (new) (declared: number): ExactLengthGuard
-    [EventEmitter.captureRejectionSymbol]?<K>(error: Error, event: Key<K, T>, ...args: Args<K, T>): void
-    [Symbol.asyncDispose](): Promise<void>
-    [Symbol.asyncIterator](): NodeJS.AsyncIterator<any>
-    _construct?(callback: (error?: Error | null) => void): void
-    _destroy(error: Error | null, callback: (error?: Error | null) => void): void
-    _final(callback: (error?: Error | null) => void): void
-    _flush(callback: TransformCallback): void
-    _read(size: number): void
-    _transform(chunk: Buffer | string, _encoding: BufferEncoding, callback: TransformCallback): void
-    _write(chunk: any, encoding: BufferEncoding, callback: (error?: Error | null) => void): void
-    _writev?( chunks: Array<{ chunk: any; encoding: BufferEncoding; }>, callback: (error?: Error | null) => void, ): void
-    addListener(event: "close", listener: () => void): this
-    allowHalfOpen: boolean
-    asIndexedPairs(options?: Pick<ArrayOptions, "signal">): Readable
-    bytesSeen: number
-    compose<T extends NodeJS.ReadableStream>( stream: T | ComposeFnParam | Iterable<T> | AsyncIterable<T>, options?: { signal: AbortSignal }, ): T
-    cork(): void
-    destroy(error?: Error): this
-    destroyed: boolean
-    digest(): string
-    drop(limit: number, options?: Pick<ArrayOptions, "signal">): Readable
-    emit(event: "close"): boolean
-    end(cb?: () => void): this
-    eventNames(): Array<(string | symbol) & Key2<unknown, T>>
-    every( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => boolean | Promise<boolean>, options?: ArrayOptions, ): Promise<boolean>
-    filter( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => boolean | Promise<boolean>, options?: ArrayOptions, ): Readable
-    find<T>( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => data is T, options?: ArrayOptions, ): Promise<T | undefined>
-    flatMap(fn: (data: any, options?: Pick<ArrayOptions, "signal">) => any, options?: ArrayOptions): Readable
-    forEach( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => void | Promise<void>, options?: ArrayOptions, ): Promise<void>
-    getMaxListeners(): number
-    isPaused(): boolean
-    iterator(options?: { destroyOnReturn?: boolean }): NodeJS.AsyncIterator<any>
-    listenerCount<K>(eventName: Key<K, T>, listener?: Listener2<K, T>): number
-    listeners<K>(eventName: Key<K, T>): Array<Listener2<K, T>>
-    map(fn: (data: any, options?: Pick<ArrayOptions, "signal">) => any, options?: ArrayOptions): Readable
-    off<K>(eventName: Key<K, T>, listener: Listener1<K, T>): this
-    on(event: "close", listener: () => void): this
-    once(event: "close", listener: () => void): this
-    pause(): this
-    pipe<T extends NodeJS.WritableStream>( destination: T, options?: { end?: boolean | undefined; }, ): T
-    prependListener(event: "close", listener: () => void): this
-    prependOnceListener(event: "close", listener: () => void): this
-    private readonly declared
-    private readonly hash
-    private seen
-    push(chunk: any, encoding?: BufferEncoding): boolean
-    rawListeners<K>(eventName: Key<K, T>): Array<Listener2<K, T>>
-    read(size?: number): any
-    readable: boolean
-    readonly closed: boolean
-    readonly errored: Error | null
-    readonly readableAborted: boolean
-    readonly readableDidRead: boolean
-    readonly readableEncoding: BufferEncoding | null
-    readonly readableEnded: boolean
-    readonly readableFlowing: boolean | null
-    readonly readableHighWaterMark: number
-    readonly readableLength: number
-    readonly readableObjectMode: boolean
-    readonly writable: boolean
-    readonly writableAborted: boolean
-    readonly writableCorked: number
-    readonly writableEnded: boolean
-    readonly writableFinished: boolean
-    readonly writableHighWaterMark: number
-    readonly writableLength: number
-    readonly writableNeedDrain: boolean
-    readonly writableObjectMode: boolean
-    reduce<T = any>( fn: (previous: any, data: any, options?: Pick<ArrayOptions, "signal">) => T, initial?: undefined, options?: Pick<ArrayOptions, "signal">, ): Promise<T>
-    removeAllListeners(eventName?: Key<unknown, T>): this
-    removeListener(event: "close", listener: () => void): this
-    resume(): this
-    setDefaultEncoding(encoding: BufferEncoding): this
-    setEncoding(encoding: BufferEncoding): this
-    setMaxListeners(n: number): this
-    some( fn: (data: any, options?: Pick<ArrayOptions, "signal">) => boolean | Promise<boolean>, options?: ArrayOptions, ): Promise<boolean>
-    take(limit: number, options?: Pick<ArrayOptions, "signal">): Readable
-    toArray(options?: Pick<ArrayOptions, "signal">): Promise<any[]>
-    uncork(): void
-    unpipe(destination?: NodeJS.WritableStream): this
-    unshift(chunk: any, encoding?: BufferEncoding): void
-    wrap(stream: NodeJS.ReadableStream): this
-    write(chunk: any, callback?: (error: Error | null | undefined) => void): boolean
-    static Duplex: typeof Duplex
-    static EventEmitter: typeof import("events")
-    static EventEmitterAsyncResource: typeof EventEmitterAsyncResource
-    static PassThrough: typeof PassThrough
-    static Readable: typeof Readable
-    static Stream: typeof import("stream")
-    static Transform: typeof Transform
-    static Writable: typeof Writable
-    static addAbortSignal: <T extends import("stream")>(signal: AbortSignal, stream: T) => T
-    static duplexPair: (options?: DuplexOptions) => [Duplex, Duplex]
-    static finished: typeof finished
-    static getDefaultHighWaterMark: (objectMode: boolean) => number
-    static isErrored: (stream: Readable | Writable | NodeJS.ReadableStream | NodeJS.WritableStream) => boolean
-    static isReadable: (stream: Readable | NodeJS.ReadableStream) => boolean | null
-    static isWritable: (stream: Writable | NodeJS.WritableStream) => boolean | null
-    static pipeline: typeof pipeline
-    static promises: typeof import("node:stream/promises")
-    static setDefaultHighWaterMark: (objectMode: boolean, value: number) => void
-    static static addAbortListener(signal: AbortSignal, resource: (event: Event) => void): Disposable
-    static static captureRejections: boolean
-    static static defaultMaxListeners: number
-    static static from( src: | Stream | NodeBlob | ArrayBuffer | string | Iterable<any> | AsyncIterable<any> | AsyncGeneratorFunction | Promise<any> | Object, ): Duplex
-    static static fromWeb( duplexStream: { readable: streamWeb.ReadableStream; writable: streamWeb.WritableStream; }, options?: Pick< DuplexOptions, "allowHalfOpen" | "decodeStrings" | "encoding" | "highWaterMark" | "objectMode" | "signal" >, ): Duplex
-    static static getEventListeners(emitter: EventTarget | NodeJS.EventEmitter, name: string | symbol): Function[]
-    static static getMaxListeners(emitter: EventTarget | NodeJS.EventEmitter): number
-    static static listenerCount(emitter: NodeJS.EventEmitter, eventName: string | symbol): number
-    static static on( emitter: NodeJS.EventEmitter, eventName: string | symbol, options?: StaticEventEmitterIteratorOptions, ): NodeJS.AsyncIterator<any[]>
-    static static once( emitter: NodeJS.EventEmitter, eventName: string | symbol, options?: StaticEventEmitterOptions, ): Promise<any[]>
-    static static readonly captureRejectionSymbol: unique symbol
-    static static readonly errorMonitor: unique symbol
-    static static setMaxListeners(n?: number, ...eventTargets: Array<EventTarget | NodeJS.EventEmitter>): void
-    static static toWeb(streamDuplex: Duplex): { readable: streamWeb.ReadableStream; writable: streamWeb.WritableStream; }
 GrantStore [interface]
     create(id: string, record: string, ttlMs: number): Promise<boolean>
     readonly scope: 'shared' | 'process'
@@ -245,18 +128,6 @@ IntentInput [interface]
 IntentRefusal [type] = 'size' | 'type' | 'md5'
 IntentResult [type] = { readonly ok: true; /** The single-use secret. Hand it to the client; it is never stored in clear. */ readonly grant: string; readonly expiresAt: number; readonly upload: PresignedUpload | ProxiedUpload; } | Refused<IntentRefusal>
 kib [const]: (n: number) => number
-LengthMismatchError [class]
-    (new) (direction: "long" | "short", declared: number, seen: number): LengthMismatchError
-    cause?: unknown
-    message: string
-    readonly declared: number
-    readonly direction: 'long' | 'short'
-    readonly name = "LengthMismatchError"
-    readonly seen: number
-    stack?: string
-    static captureStackTrace(targetObject: object, constructorOpt?: Function): void
-    static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
-    static stackTraceLimit: number
 ListedObject [interface]
     readonly key: string
     readonly lastModified: Date | null
@@ -406,7 +277,6 @@ PresignRequest [interface]
     readonly key: string
     readonly md5: string | null
     readonly size: number
-PROXIED_GRANT_TTL [const]: number
 ProxiedDownload [interface]
     readonly body: Readable
     readonly headers: Readonly<Record<string, string>>
@@ -451,11 +321,8 @@ ScanUnavailableReason [type] = 'connect_failed' | 'timeout' | 'connection_closed
 ScanVerdict [type] = { readonly kind: 'clean'; } | { readonly kind: 'infected'; readonly signature: string; } | { readonly kind: 'unavailable'; readonly reason: ScanUnavailableReason; }
 seconds [const]: (n: number) => number
 silentAudit [const]: AuditHook
-sniff [function]: (leading: Uint8Array) => SniffableType | null
-SNIFF_BYTES [const]: 64
 SNIFFABLE_TYPES [const]: readonly ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/heic", "application/pdf", "application/zip"]
 SniffableType [type] = (typeof SNIFFABLE_TYPES)[number]
-STAGE_PREFIX [const]: "stage"
 StagedSweepResult [interface]
     readonly deleted: number
     readonly failed: number

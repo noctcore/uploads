@@ -6,13 +6,7 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 
-import {
-  createUploads,
-  definePolicy,
-  memoryGrantStore,
-  mib,
-  STAGE_PREFIX,
-} from '@noctcore/uploads';
+import { createUploads, definePolicy, memoryGrantStore, mib } from '@noctcore/uploads';
 import { expect, it } from 'vitest';
 
 import { s3Store } from '../../src';
@@ -96,6 +90,6 @@ describeWith(S3RVER_ENDPOINT, 's3rver smoke (not a conformance run)', (endpoint)
     const result = await uploads.commit(policy, { grant: intent.grant, principalId: 'dev' });
 
     expect(result).toMatchObject({ ok: true, type: 'image/png' });
-    expect((await store.list(`${STAGE_PREFIX}/`, 10)).objects).toEqual([]);
+    expect((await store.list(`stage/`, 10)).objects).toEqual([]);
   });
 });

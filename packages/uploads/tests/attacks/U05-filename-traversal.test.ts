@@ -13,7 +13,8 @@ import { randomUUID } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { contentDisposition, definePolicy, displayName, UploadsUsageError } from '../../src';
+import { definePolicy, displayName, UploadsUsageError } from '../../src';
+import { contentDisposition } from '../../src/display-name';
 import { avatarIntent, PNG, presignedUpload, rig } from '../support';
 
 describe('U5 filename-with-dotdot-never-reaches-key', () => {

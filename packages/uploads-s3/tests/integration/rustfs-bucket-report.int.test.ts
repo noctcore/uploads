@@ -12,7 +12,6 @@ import {
   PutPublicAccessBlockCommand,
   type LifecycleRule,
 } from '@aws-sdk/client-s3';
-import { STAGE_PREFIX } from '@noctcore/uploads';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { s3Store } from '../../src';
@@ -26,7 +25,7 @@ import {
   raw,
 } from '../support/services';
 
-const stage = `${STAGE_PREFIX}/`;
+const stage = `stage/`;
 
 describeWith(RUSTFS_ENDPOINT, 'bucket report on RustFS', (endpoint) => {
   const client = clientFor('rustfs', endpoint);

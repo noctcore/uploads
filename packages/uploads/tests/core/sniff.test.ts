@@ -1,7 +1,7 @@
 // The signature table, byte by byte.
 import { describe, expect, it } from 'vitest';
 
-import { sniff } from '../../src';
+import { sniff } from '../../src/sniff';
 import { looksActive } from '../../src/sniff';
 import { HTML, JPEG, PDF, PNG, SVG } from '../support';
 
