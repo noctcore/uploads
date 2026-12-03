@@ -34,6 +34,7 @@ interface Entry {
 
 const ENTRIES: readonly Entry[] = [
   { pkg: 'uploads', name: 'index', base: 'packages/uploads/dist/index' },
+  { pkg: 'uploads', name: 'internal', base: 'packages/uploads/dist/internal' },
   { pkg: 'uploads', name: 'clamd', base: 'packages/uploads/dist/clamd' },
   { pkg: 'uploads', name: 'testing', base: 'packages/uploads/dist/testing' },
   { pkg: 'uploads-s3', name: 'index', base: 'packages/uploads-s3/dist/index' },

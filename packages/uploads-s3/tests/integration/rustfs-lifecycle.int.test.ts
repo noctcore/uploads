@@ -15,7 +15,6 @@ import {
   definePolicy,
   memoryGrantStore,
   mib,
-  STAGE_PREFIX,
   type GrantStore,
   type Policy,
   type Uploads,
@@ -80,7 +79,7 @@ const stageRule = (bucket: string) =>
         {
           ID: 'stage',
           Status: 'Enabled',
-          Filter: { Prefix: `${STAGE_PREFIX}/` },
+          Filter: { Prefix: `stage/` },
           Expiration: { Days: 1 },
         },
       ],
@@ -162,7 +161,7 @@ describeWith(RUSTFS_ENDPOINT, 'the lifecycle on RustFS and clamd', (endpoint) =>
 
         expect(result.key).toMatch(/^avatars\/u1\/[0-9a-f-]{36}\.png$/u);
         expect((await store.head(result.key))?.contentType).toBe('image/png');
-        expect((await store.list(`${STAGE_PREFIX}/`, 10)).objects).toEqual([]);
+        expect((await store.list(`stage/`, 10)).objects).toEqual([]);
 
         const owned = uploads.parseKey(policy, result.key)?.ownedBy('u1');
 
@@ -190,7 +189,7 @@ describeWith(RUSTFS_ENDPOINT, 'the lifecycle on RustFS and clamd', (endpoint) =>
 
         expect(result).toEqual({ ok: false, reason: 'infected' });
         expect((await store.list('avatars/', 100)).objects.length).toBe(before);
-        expect((await store.list(`${STAGE_PREFIX}/`, 10)).objects).toEqual([]);
+        expect((await store.list(`stage/`, 10)).objects).toEqual([]);
       });
     });
   }
@@ -254,16 +253,12 @@ describeWith(RUSTFS_SSE_ENDPOINT, 'SSE-S3 on RustFS', (endpoint) => {
     });
 
     // The store itself: same bytes, another ETag on the copy.
-    const staged = await store.putStream(
-      `${STAGE_PREFIX}/probe`,
-      Readable.from([Buffer.from(PNG)]),
-      {
-        length: PNG.length,
-        contentType: 'application/octet-stream',
-      },
-    );
+    const staged = await store.putStream(`stage/probe`, Readable.from([Buffer.from(PNG)]), {
+      length: PNG.length,
+      contentType: 'application/octet-stream',
+    });
 
-    const copied = await store.copy(`${STAGE_PREFIX}/probe`, 'probe/copy.png', {
+    const copied = await store.copy(`stage/probe`, 'probe/copy.png', {
       ifMatch: staged.etag,
       contentType: 'image/png',
     });

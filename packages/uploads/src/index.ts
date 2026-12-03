@@ -5,7 +5,7 @@
  * client never chooses, pinned downloads and sweeps for what was never
  * claimed. Configuration that cannot keep those promises refuses to start.
  */
-export { createUploads, downloadHeaders } from './uploads';
+export { createUploads } from './uploads';
 export type {
   CommitInput,
   DownloadOptions,
@@ -32,8 +32,6 @@ export {
   DEFAULT_GRANT_TTL,
   MAX_DOWNLOAD_TTL,
   MAX_GRANT_TTL,
-  PROXIED_GRANT_TTL,
-  STAGE_PREFIX,
 } from './policy';
 export type {
   Policy,
@@ -44,9 +42,8 @@ export type {
   Unsniffable,
 } from './policy';
 export { parseKey, type OwnedKey, type ParsedKey } from './keys';
-export { contentDisposition, displayName } from './display-name';
-export { sniff, SNIFF_BYTES, SNIFFABLE_TYPES, type SniffableType } from './sniff';
-export { ExactLengthGuard, LengthMismatchError } from './stream-guard';
+export { displayName } from './display-name';
+export { SNIFFABLE_TYPES, type SniffableType } from './sniff';
 export { hours, kib, mib, minutes, seconds } from './units';
 export {
   UploadsConfigError,

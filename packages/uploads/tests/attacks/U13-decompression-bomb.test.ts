@@ -8,7 +8,8 @@
 // Learn: The attack table, U13 (/uploads/learn/attacks/#u13)
 import { describe, expect, it } from 'vitest';
 
-import { definePolicy, mib, sniff, SNIFF_BYTES, unsniffable } from '../../src';
+import { definePolicy, mib, unsniffable } from '../../src';
+import { sniff, SNIFF_BYTES } from '../../src/sniff';
 import { createUploads, memoryGrantStore, memoryObjectStore } from '../../src';
 import { bumpableFence, scriptedScanner } from '../../src/testing';
 import { bodyOf } from '../support';

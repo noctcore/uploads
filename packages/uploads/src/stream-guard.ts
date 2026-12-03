@@ -11,8 +11,10 @@
  * digest of exactly what was stored.
  */
 import { createHash, type Hash } from 'node:crypto';
-import { Transform, type TransformCallback } from 'node:stream';
+import { Transform, type Readable, type TransformCallback } from 'node:stream';
+import { pipeline as pipelineAsync } from 'node:stream/promises';
 
+/** Not exported from the package: the length checks turn it into a refusal. */
 export class LengthMismatchError extends Error {
   override readonly name = 'LengthMismatchError';
 
@@ -70,4 +72,19 @@ export class ExactLengthGuard extends Transform {
         : new LengthMismatchError('short', this.declared, this.seen),
     );
   }
+}
+
+/**
+ * `body` limited to exactly `declared` bytes, plus the promise of the copy
+ * into it. The stream fails on the first byte past `declared` and at the end
+ * when bytes are missing; `done` rejects with the same error. Used by store
+ * adapters through `@noctcore/uploads/internal`.
+ */
+export function exactLengthStream(
+  body: Readable,
+  declared: number,
+): { readonly stream: Readable; readonly done: Promise<void> } {
+  const guard = new ExactLengthGuard(declared);
+
+  return { stream: guard, done: pipelineAsync(body, guard) };
 }

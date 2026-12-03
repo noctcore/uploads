@@ -1,0 +1,9 @@
+# @noctcore/uploads /internal
+
+## runtime exports
+exactLengthStream
+
+## declarations
+exactLengthStream [function]: (body: Readable, declared: number) => { readonly stream: Readable; readonly done: Promise<void>; }
+
+## types reached through the exports (not exported by name)

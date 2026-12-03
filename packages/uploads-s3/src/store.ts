@@ -20,7 +20,6 @@
  *   with a success code.
  */
 import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 
 import {
   CopyObjectCommand,
@@ -41,8 +40,8 @@ import {
 } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { exactLengthStream } from '@noctcore/uploads/internal';
 import {
-  ExactLengthGuard,
   systemClock,
   UploadsConfigError,
   UploadsUsageError,
@@ -264,10 +263,10 @@ export class S3ObjectStore implements ObjectStore {
     if (!Number.isSafeInteger(length) || length < 0)
       throw new UploadsUsageError(`length must be a whole number of bytes, got ${length}`);
 
-    const guard = new ExactLengthGuard(length);
+    const guard = exactLengthStream(body, length);
     const abort = new AbortController();
 
-    const piped = pipeline(body, guard).catch((error: unknown) => {
+    const piped = guard.done.catch((error: unknown) => {
       abort.abort(error);
 
       throw error;
@@ -279,7 +278,7 @@ export class S3ObjectStore implements ObjectStore {
           new PutObjectCommand({
             Bucket: this.bucket,
             Key: key,
-            Body: guard,
+            Body: guard.stream,
             ContentLength: length,
             ContentType: options.contentType,
           }),

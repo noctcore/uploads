@@ -251,7 +251,7 @@ const MD5_BASE64 = /^[A-Za-z0-9+/]{22}==$/u;
 const MAX_PRINCIPAL = 256;
 
 /** Response headers for a proxied download: the pinned type, the disposition, no sniffing, no script. */
-export function downloadHeaders(
+function downloadHeaders(
   contentType: string,
   disposition: string,
   size: number,
