@@ -8,6 +8,9 @@ export default defineConfig({
   site: 'https://noctcore.github.io',
   base: '/uploads',
   trailingSlash: 'always',
+  // The changelog was served at /reference/changelog/ from 0.1.0 on. Astro does not prefix a
+  // redirect target with the base, so it names it.
+  redirects: { '/reference/changelog': '/uploads/changelog/' },
   integrations: [
     starlight({
       title: '@noctcore/uploads',

@@ -2,7 +2,19 @@
 # Never resolve a dependency version published less than 3 days ago: most
 # compromised npm releases are caught and pulled within that window.
 minimumReleaseAge = 259200 # seconds
-# The org's own packages, published from CI with provenance, skip that window:
-# examples/basic needs csrfGate, which first ships in @noctcore/auth-nestjs 0.12.0, and the
-# release notes command and the changesets hook come from @noctcore/harness.
-minimumReleaseAgeExcludes = ["@noctcore/auth", "@noctcore/auth-nestjs", "@noctcore/harness"]
+# Our own @noctcore packages skip that window in every repo: they come from our own CI with
+# trusted publishing. bun matches package names only (a scope pattern does not work), so each
+# one this repository installs is listed.
+minimumReleaseAgeExcludes = [
+  "@noctcore/auth",
+  "@noctcore/auth-nestjs",
+  "@noctcore/eslint-plugin-async-safety",
+  "@noctcore/eslint-plugin-code-quality",
+  "@noctcore/eslint-plugin-contracts",
+  "@noctcore/eslint-plugin-monorepo",
+  "@noctcore/eslint-plugin-observability",
+  "@noctcore/eslint-plugin-security",
+  "@noctcore/eslint-utils",
+  "@noctcore/harness",
+  "@noctcore/jobs",
+]
