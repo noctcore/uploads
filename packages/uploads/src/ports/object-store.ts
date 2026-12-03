@@ -173,7 +173,12 @@ export interface ObjectStore {
     options: CopyOptions,
   ): Promise<{ readonly etag: string } | 'changed'>;
 
-  /** Delete one object. Idempotent: deleting a missing key resolves. */
+  /**
+   * Delete one object. Idempotent: deleting a missing key resolves. A store
+   * that keeps object versions erases every version and delete marker of the
+   * key (and only that key), like `deletePrefix`: resolving means the key is
+   * not readable by name or by any version handle.
+   */
   delete(key: string): Promise<void>;
 
   /**

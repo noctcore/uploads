@@ -298,7 +298,7 @@ export class S3ObjectStore implements ObjectStore {
       // The store may have committed the object before the failure reached
       // us (a lost response); a rejected put must leave nothing behind.
       try {
-        await this.delete(key);
+        await this.deleteCurrent(key);
       } catch (cleanup) {
         throw cleanupFailed(error, cleanup, key);
       }
@@ -339,7 +339,49 @@ export class S3ObjectStore implements ObjectStore {
   }
 
   async delete(key: string): Promise<void> {
+    // On a bucket that keeps versions a plain delete only adds a delete marker
+    // and leaves the bytes readable by version id, which is not erasing: the
+    // same profile rules as deletePrefix (R2 is never asked, unreadable counts
+    // as versioned).
+    if (await this.keepsVersions()) return this.deleteKeyVersions(key);
+
+    await this.deleteCurrent(key);
+  }
+
+  private async deleteCurrent(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  /** Delete every version and delete marker of exactly this key (not keys that merely start with it). */
+  private async deleteKeyVersions(key: string): Promise<void> {
+    let previousFirst: string | undefined;
+
+    for (;;) {
+      const page = await this.client.send(
+        new ListObjectVersionsCommand({ Bucket: this.bucket, Prefix: key, MaxKeys: S3_PAGE }),
+      );
+
+      const entries = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])]
+        .filter((entry) => entry.Key === key)
+        .map((entry) => {
+          if (entry.VersionId === undefined)
+            throw new Error('the store listed an object version without a version id');
+
+          return { Key: key, VersionId: entry.VersionId };
+        });
+
+      const first = entries[0];
+
+      if (first === undefined) return;
+
+      // The same first version after a successful delete: the store is not deleting.
+      if (first.VersionId === previousFirst)
+        throw new Error(`delete ${key}: versions remain after every delete succeeded`);
+
+      previousFirst = first.VersionId;
+
+      await this.sendDeletes(key, entries);
+    }
   }
 
   async list(prefix: string, limit: number, startAfter?: string): Promise<Listing> {
@@ -455,6 +497,11 @@ export class S3ObjectStore implements ObjectStore {
   private async deleteEveryVersion(prefix: string): Promise<number> {
     let keys = 0;
     let previousFirst: string | undefined;
+    // Keys are deleted in key order and each page is listed again from the
+    // top, so a key at or before the last key of the previous page was seen
+    // already: what is left of it (older versions that became current, or
+    // versions behind a delete marker that just went) is not a new key.
+    let seenThrough: string | undefined;
 
     for (;;) {
       const page = await this.client.send(
@@ -485,8 +532,11 @@ export class S3ObjectStore implements ObjectStore {
       // A key counts once when its current version is an object (not a delete
       // marker), the same keys an unversioned bucket would have listed.
       for (const version of page.Versions ?? []) {
-        if (version.IsLatest === true) keys += 1;
+        if (version.IsLatest === true && (seenThrough === undefined || version.Key! > seenThrough))
+          keys += 1;
       }
+
+      seenThrough = entries.at(-1)?.Key;
 
       await this.sendDeletes(prefix, entries);
 

@@ -295,6 +295,93 @@ describe('list', () => {
   });
 });
 
+describe('delete', () => {
+  it('deletes the one key on an unversioned bucket', async () => {
+    const { store, calls } = storeWith({
+      GetBucketVersioningCommand: () => ({}),
+      DeleteObjectCommand: () => ({}),
+    });
+
+    await store.delete('p/a');
+
+    expect(calls.map((call) => call.command)).toEqual([
+      'GetBucketVersioningCommand',
+      'DeleteObjectCommand',
+    ]);
+  });
+
+  it('erases every version and delete marker of that key on a versioned bucket, and no neighbour', async () => {
+    let listed = 0;
+
+    const { store, calls } = storeWith({
+      GetBucketVersioningCommand: () => ({ Status: 'Enabled' }),
+      ListObjectVersionsCommand: () => {
+        listed += 1;
+
+        return listed > 1
+          ? {}
+          : {
+              Versions: [
+                { Key: 'p/a', VersionId: 'v2', IsLatest: false },
+                { Key: 'p/a', VersionId: 'v1', IsLatest: false },
+                { Key: 'p/a.bak', VersionId: 'n1', IsLatest: true },
+              ],
+              DeleteMarkers: [{ Key: 'p/a', VersionId: 'm1', IsLatest: true }],
+              IsTruncated: false,
+            };
+      },
+      DeleteObjectsCommand: () => ({}),
+    });
+
+    await store.delete('p/a');
+
+    const sent = calls.find((call) => call.command === 'DeleteObjectsCommand');
+
+    expect(sent?.input['Delete']).toEqual({
+      Objects: [
+        { Key: 'p/a', VersionId: 'v2' },
+        { Key: 'p/a', VersionId: 'v1' },
+        { Key: 'p/a', VersionId: 'm1' },
+      ],
+      Quiet: true,
+    });
+    expect(calls.map((call) => call.command)).not.toContain('DeleteObjectCommand');
+  });
+
+  it('resolves for a key that has no versions at all', async () => {
+    const { store } = storeWith({
+      GetBucketVersioningCommand: () => ({ Status: 'Enabled' }),
+      ListObjectVersionsCommand: () => ({ Versions: [{ Key: 'p/other', VersionId: 'x' }] }),
+    });
+
+    await expect(store.delete('p/a')).resolves.toBeUndefined();
+  });
+
+  it('throws instead of looping when a delete that succeeded leaves the same version', async () => {
+    const { store } = storeWith({
+      GetBucketVersioningCommand: () => ({ Status: 'Enabled' }),
+      ListObjectVersionsCommand: () => ({ Versions: [{ Key: 'p/a', VersionId: 'v1' }] }),
+      DeleteObjectsCommand: () => ({}),
+    });
+
+    await expect(store.delete('p/a')).rejects.toThrow(/versions remain/u);
+  });
+
+  it('never asks R2 about versions: one plain delete', async () => {
+    const stub = stubClient({
+      GetBucketVersioningCommand: fail(s3Error(403, 'AccessDenied')),
+      ListObjectVersionsCommand: fail(s3Error(501, 'NotImplemented')),
+      DeleteObjectCommand: () => ({}),
+    });
+
+    const store = s3Store({ client: stub.client, bucket: 'b', profile: 'r2' });
+
+    await store.delete('p/a');
+
+    expect(stub.calls.map((call) => call.command)).toEqual(['DeleteObjectCommand']);
+  });
+});
+
 describe('deletePrefix', () => {
   it('refuses an empty prefix or one without a trailing slash, before any call', async () => {
     const { store, calls } = storeWith({});
@@ -381,6 +468,94 @@ describe('deletePrefix', () => {
     });
 
     await expect(store.deletePrefix('p/')).rejects.toThrow(/versions remain/u);
+  });
+
+  it('throws when a truncated page deletes without progress, before listing again forever', async () => {
+    const { store, calls } = storeWith({
+      GetBucketVersioningCommand: () => ({ Status: 'Enabled' }),
+      ListObjectVersionsCommand: () => ({
+        Versions: [{ Key: 'p/a', VersionId: 'v1', IsLatest: true }],
+        IsTruncated: true,
+      }),
+      DeleteObjectsCommand: () => ({}),
+    });
+
+    await expect(store.deletePrefix('p/')).rejects.toThrow(/versions remain/u);
+
+    // Two listings and two delete calls: the second page was the same first entry.
+    expect(calls.filter((call) => call.command === 'ListObjectVersionsCommand')).toHaveLength(2);
+    expect(calls.filter((call) => call.command === 'DeleteObjectsCommand')).toHaveLength(1);
+  });
+
+  describe('counts a key once across pages', () => {
+    /** A stateful versioned bucket: newest version first per key, delete removes by id. */
+    function versionedBucket(entries: { Key: string; VersionId: string; marker: boolean }[]) {
+      const live = [...entries];
+
+      return storeWith({
+        GetBucketVersioningCommand: () => ({ Status: 'Enabled' }),
+        ListObjectVersionsCommand: (input) => {
+          const page = live.slice(0, Number(input['MaxKeys']));
+          const latest = new Set<string>();
+          const view = page.map((entry) => {
+            const first = !latest.has(entry.Key);
+
+            latest.add(entry.Key);
+
+            return {
+              Key: entry.Key,
+              VersionId: entry.VersionId,
+              IsLatest: first,
+              marker: entry.marker,
+            };
+          });
+
+          return {
+            Versions: view.filter((entry) => !entry.marker),
+            DeleteMarkers: view.filter((entry) => entry.marker),
+            IsTruncated: live.length > page.length,
+          };
+        },
+        DeleteObjectsCommand: (input) => {
+          const objects = (input['Delete'] as { Objects: { Key: string; VersionId: string }[] })
+            .Objects;
+
+          for (const { Key, VersionId } of objects)
+            live.splice(
+              live.findIndex((entry) => entry.Key === Key && entry.VersionId === VersionId),
+              1,
+            );
+
+          return {};
+        },
+      });
+    }
+
+    it('one key holding more than a page of versions is one key', async () => {
+      const { store } = versionedBucket(
+        Array.from({ length: 2500 }, (_, index) => ({
+          Key: 'p/a',
+          VersionId: `v${2500 - index}`,
+          marker: false,
+        })),
+      );
+
+      expect(await store.deletePrefix('p/')).toBe(1);
+    });
+
+    it('a key whose delete marker went on an earlier page is not counted, a live neighbour is', async () => {
+      const { store } = versionedBucket([
+        { Key: 'p/a', VersionId: 'm1', marker: true },
+        ...Array.from({ length: 1500 }, (_, index) => ({
+          Key: 'p/a',
+          VersionId: `v${1500 - index}`,
+          marker: false,
+        })),
+        { Key: 'p/b', VersionId: 'b1', marker: false },
+      ]);
+
+      expect(await store.deletePrefix('p/')).toBe(1);
+    });
   });
 
   it('never asks R2 about versions: the unversioned path, with no versioning call', async () => {

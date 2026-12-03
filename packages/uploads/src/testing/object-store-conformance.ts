@@ -475,11 +475,11 @@ export function objectStoreConformance(
         const base = `${root}/${uniqueId('erase')}`;
         const first = await put(`${base}/u1/a.bin`, bytesOf('one'));
 
-        // An overwritten key and a deleted one are what a store that keeps
-        // versions would still hold after a plain delete.
+        // Overwritten keys are what a store that keeps versions would still
+        // hold as noncurrent versions after a plain delete.
         await put(`${base}/u1/a.bin`, bytesOf('two!'));
         await put(`${base}/u1/b.bin`, bytesOf('bee'));
-        await store.delete(`${base}/u1/b.bin`);
+        await put(`${base}/u1/b.bin`, bytesOf('bees'));
 
         if (context.listAllVersions !== undefined)
           assert.ok(
@@ -487,11 +487,40 @@ export function objectStoreConformance(
             'no versions to erase',
           );
 
-        assert.equal(await store.deletePrefix(`${base}/u1/`), 1);
+        assert.equal(await store.deletePrefix(`${base}/u1/`), 2);
         assert.deepEqual(await (context.listAllVersions?.(`${base}/u1/`) ?? []), []);
         assert.equal(await store.head(`${base}/u1/a.bin`), null);
         assert.deepEqual((await store.list(`${base}/u1/`, 10)).objects, []);
         assert.equal(await store.readRange(`${base}/u1/a.bin`, 4, first.etag), 'changed');
+      },
+    },
+    {
+      name: 'delete leaves nothing readable, an overwritten key included, and no neighbour',
+      async run() {
+        const base = `${root}/${uniqueId('erase-key')}`;
+        const first = await put(`${base}/a.bin`, bytesOf('one'));
+
+        await put(`${base}/a.bin`, bytesOf('two!'));
+        await put(`${base}/a.bin.bak`, bytesOf('beside'));
+
+        if (context.listAllVersions !== undefined)
+          assert.ok(
+            (await context.listAllVersions(`${base}/a.bin`)).length >= 3,
+            'no versions to erase',
+          );
+
+        await store.delete(`${base}/a.bin`);
+
+        // Only the key itself: nothing of it by key or version, its neighbour untouched.
+        const left = (await context.listAllVersions?.(`${base}/a.bin`)) ?? [];
+
+        assert.ok(
+          left.every((entry) => entry.startsWith(`${base}/a.bin.bak`)),
+          `versions of the deleted key remain: ${left.join(', ')}`,
+        );
+        assert.equal(await store.head(`${base}/a.bin`), null);
+        assert.equal(await store.readRange(`${base}/a.bin`, 4, first.etag), 'changed');
+        assert.notEqual(await store.head(`${base}/a.bin.bak`), null);
       },
     },
     {
