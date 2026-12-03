@@ -7,6 +7,20 @@ Every `@noctcore/uploads*` package shares one version, so one section covers all
 > [!WARNING]
 > Early 0.x releases are not meant for production apps yet.
 
+## 0.3.0 (2026-12-03)
+
+### Behaviour changes and actions needed
+
+- `@noctcore/uploads`, `@noctcore/uploads-s3`: Narrow the root exports of @noctcore/uploads to what an app uses, and publish the stability policy and support matrix. ([#35](https://github.com/noctcore/uploads/pull/35), [docs](https://noctcore.github.io/uploads/reference/stability/))
+
+  **Behaviour change:** these root exports are gone: `ExactLengthGuard`, `LengthMismatchError`, `downloadHeaders`, `contentDisposition`, `sniff`, `SNIFF_BYTES`, `PROXIED_GRANT_TTL` and `STAGE_PREFIX`. The API snapshot no longer lists the Node `Transform` surface.
+
+  **Action needed:** use `openDownload()` instead of `downloadHeaders` and `contentDisposition` (its `headers` include `Content-Disposition`; pass the disposition as an option) and `downloadUrl()` for links; use the literal `stage` (keys start with `stage/`) where you wrote `STAGE_PREFIX`; for `sniff` and the sniff size, read `SNIFFABLE_TYPES` or copy the check you need. `ExactLengthGuard` and `LengthMismatchError` have no replacement: no app could see an error of that class, the checks turn it into a refusal. The sibling store packages import the one helper they need from `@noctcore/uploads/internal`, which is not covered by semver.
+
+### Docs
+
+- Test the peer dependency floors and the newest releases in CI, and check the jobs peer range against the registry. No package change. ([#34](https://github.com/noctcore/uploads/pull/34))
+
 ## 0.2.0 (2026-12-03)
 
 ### Behaviour changes and actions needed

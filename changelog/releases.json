@@ -1,6 +1,38 @@
 {
   "versions": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-03",
+      "entries": [
+        {
+          "kind": "behaviour",
+          "packages": ["@noctcore/uploads", "@noctcore/uploads-s3"],
+          "bump": "minor",
+          "summary": "Narrow the root exports of @noctcore/uploads to what an app uses, and publish the stability policy and support matrix.",
+          "behaviourChange": "these root exports are gone: `ExactLengthGuard`, `LengthMismatchError`, `downloadHeaders`, `contentDisposition`, `sniff`, `SNIFF_BYTES`, `PROXIED_GRANT_TTL` and `STAGE_PREFIX`. The API snapshot no longer lists the Node `Transform` surface.",
+          "actionNeeded": "use `openDownload()` instead of `downloadHeaders` and `contentDisposition` (its `headers` include `Content-Disposition`; pass the disposition as an option) and `downloadUrl()` for links; use the literal `stage` (keys start with `stage/`) where you wrote `STAGE_PREFIX`; for `sniff` and the sniff size, read `SNIFFABLE_TYPES` or copy the check you need. `ExactLengthGuard` and `LengthMismatchError` have no replacement: no app could see an error of that class, the checks turn it into a refusal. The sibling store packages import the one helper they need from `@noctcore/uploads/internal`, which is not covered by semver.",
+          "docs": "/reference/stability/",
+          "body": "",
+          "pr": 35,
+          "issues": [16, 17],
+          "commit": "b0486ef2f34820191b3a248cf72296478736ee56"
+        },
+        {
+          "kind": "docs",
+          "packages": [],
+          "bump": null,
+          "summary": "Test the peer dependency floors and the newest releases in CI, and check the jobs peer range against the registry. No package change.",
+          "behaviourChange": null,
+          "actionNeeded": null,
+          "docs": null,
+          "body": "",
+          "pr": 34,
+          "issues": [18],
+          "commit": "7630bc414969c00105a60f1f173d577f22021e81"
+        }
+      ]
+    },
+    {
       "version": "0.2.0",
       "date": "2026-12-03",
       "entries": [

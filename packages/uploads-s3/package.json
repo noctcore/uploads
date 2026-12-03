@@ -1,6 +1,6 @@
 {
   "name": "@noctcore/uploads-s3",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "S3 object store for @noctcore/uploads: AWS S3, Cloudflare R2 and RustFS profiles (and s3rver for local development), with the strongest presigned bind each store enforces.",
   "license": "MIT",
   "type": "module",
@@ -55,7 +55,7 @@
     "probe": "bun scripts/store-probe.ts"
   },
   "dependencies": {
-    "@noctcore/uploads": "0.2.0"
+    "@noctcore/uploads": "0.3.0"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "3.1179.0",

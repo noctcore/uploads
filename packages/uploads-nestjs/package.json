@@ -1,6 +1,6 @@
 {
   "name": "@noctcore/uploads-nestjs",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "NestJS module for @noctcore/uploads: one uploads service created at boot, the proxied upload route with an exact length check and CSRF left on, and the sweeps registered on @noctcore/jobs.",
   "license": "MIT",
   "type": "module",
@@ -63,7 +63,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts --passWithNoTests"
   },
   "dependencies": {
-    "@noctcore/uploads": "0.2.0"
+    "@noctcore/uploads": "0.3.0"
   },
   "devDependencies": {
     "@nestjs/common": "12.5.1",
