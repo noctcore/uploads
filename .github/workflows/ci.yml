@@ -97,7 +97,9 @@ jobs:
       - run: bun scripts/peer-matrix.ts ${{ matrix.target }}
       - run: bun install
       - name: show the installed peers
-        run: bun pm ls --all 2>/dev/null | grep -E '@aws-sdk/(client-s3|s3-request-presigner|s3-presigned-post)@|[ /]ioredis@|@nestjs/(common|core)@' | sort -u
+        run: |
+          bun pm ls --all 2>/dev/null | grep -E '@aws-sdk/(client-s3|s3-request-presigner|s3-presigned-post)@|[ /]ioredis@|@nestjs/(common|core)@' | sort -u
+          bun scripts/peer-matrix.ts show
       - run: bun run build
       - run: bun run --filter './packages/uploads-*' test
 
