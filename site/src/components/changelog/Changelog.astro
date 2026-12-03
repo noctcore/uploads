@@ -66,38 +66,42 @@ const FOLD_AFTER = 4;
 ---
 
 <div class="nc-cl not-content">
-  <nav class="nc-cl-jump" aria-label={independent ? 'Releases' : 'Versions'}>
-    <p class="nc-cl-jump__label">Jump to</p>
-    <ul>
-      {
-        sections.map((s) =>
-          independent ? (
+  {
+    sections.length > 1 && (
+    <nav class="nc-cl-jump" aria-label={independent ? 'Releases' : 'Versions'}>
+      <p class="nc-cl-jump__label">Jump to</p>
+      <ul>
+        {
+          sections.map((s) =>
+            independent ? (
+              <li>
+                <a class="nc-cl-jump__run" href={`#${s.id}`}>
+                  <span class="nc-cl-jump__date">{shortHeading(s)}</span>
+                  <span class="nc-cl-jump__versions">
+                    {s.packages.map((pkg) => `${shortName(pkg.name)} ${pkg.version}`).join(', ')}
+                  </span>
+                </a>
+              </li>
+            ) : (
+              <li>
+                <a href={`#${s.id}`}>{s.title}</a>
+              </li>
+            ),
+          )
+        }
+        {
+          summarised && (
             <li>
-              <a class="nc-cl-jump__run" href={`#${s.id}`}>
-                <span class="nc-cl-jump__date">{shortHeading(s)}</span>
-                <span class="nc-cl-jump__versions">
-                  {s.packages.map((pkg) => `${shortName(pkg.name)} ${pkg.version}`).join(', ')}
-                </span>
+              <a href={`#${summarised.id}`}>
+                {summarised.from} to {summarised.to}
               </a>
             </li>
-          ) : (
-            <li>
-              <a href={`#${s.id}`}>{s.title}</a>
-            </li>
-          ),
-        )
-      }
-      {
-        summarised && (
-          <li>
-            <a href={`#${summarised.id}`}>
-              {summarised.from} to {summarised.to}
-            </a>
-          </li>
-        )
-      }
-    </ul>
-  </nav>
+          )
+        }
+      </ul>
+    </nav>
+    )
+  }
 
   {
     sections.map((s) => (
