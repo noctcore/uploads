@@ -43,6 +43,15 @@ export class UploadsUnavailableFilter implements ExceptionFilter<UploadsUnavaila
     this.logger.error('An upload port is down', { source: error.source, error: error.message });
 
     const response = host.switchToHttp().getResponse<ServerResponse>();
+
+    // A body already started (a stream cut by the outage): a status and a JSON
+    // body can no longer be written, so end the connection instead.
+    if (response.headersSent) {
+      response.destroy();
+
+      return;
+    }
+
     const payload = JSON.stringify({ error: { code: 'unavailable', retryable: error.retryable } });
 
     response.statusCode = 503;

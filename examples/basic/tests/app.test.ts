@@ -223,6 +223,72 @@ describe('AppModule', () => {
     expect((await owner.send('GET', '/documents')).body['documents']).toEqual([]);
   });
 
+  it('avatar: a failed delete of the replaced avatar after the commit still answers 201', async () => {
+    const browser = await signedIn(app);
+
+    const commitAvatar = async () => {
+      const intent = await browser.send('POST', '/avatar/intent', {
+        size: PNG.length,
+        type: 'image/png',
+        md5: md5(PNG),
+      });
+
+      await store.send(intent.body['upload'] as PresignedUpload, { body: PNG });
+
+      return browser.send('POST', '/avatar/commit', { grant: intent.body['grant'] });
+    };
+
+    const first = await commitAvatar();
+    const remove = store.delete.bind(store);
+
+    store.delete = () => Promise.reject(new Error('ECONNREFUSED'));
+
+    try {
+      // The grant is spent and the row moved: a 503 here would tell the client
+      // to retry a commit that can no longer succeed.
+      const second = await commitAvatar();
+
+      expect(second.status).toBe(201);
+
+      // The old object is an orphan for the reconciler; the row names the new one.
+      expect(store.keys()).toContain(first.body['key']);
+      expect(store.keys()).toContain(second.body['key']);
+    } finally {
+      store.delete = remove;
+    }
+  });
+
+  it('document: a failed store delete after the row is gone still answers 200', async () => {
+    const owner = await signedIn(app);
+    const path = await documentIntent(owner, PDF);
+
+    await owner.raw('POST', path, {
+      headers: {
+        origin: 'http://app.test',
+        'sec-fetch-site': 'same-origin',
+        'x-csrf-token': owner.cookies.get('csrf') ?? '',
+        'content-type': 'application/octet-stream',
+      },
+      bytes: PDF,
+    });
+
+    const [row] = (await owner.send('GET', '/documents')).body['documents'] as { id: string }[];
+    const remove = store.delete.bind(store);
+
+    store.delete = () => Promise.reject(new Error('ECONNREFUSED'));
+
+    try {
+      expect(await owner.send('DELETE', `/documents/${row?.id ?? ''}`)).toMatchObject({
+        status: 200,
+        body: { deleted: true },
+      });
+    } finally {
+      store.delete = remove;
+    }
+
+    expect((await owner.send('GET', '/documents')).body['documents']).toEqual([]);
+  });
+
   it('document: a store that fails mid download ends the response instead of hanging', async () => {
     const browser = await signedIn(app);
     const path = await documentIntent(browser, PDF);

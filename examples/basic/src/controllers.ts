@@ -18,7 +18,7 @@ import {
 } from '@nestjs/common';
 import type { RequestMeta } from '@noctcore/auth';
 import { AUTH, AuthMeta, CurrentUser, Public, SessionCookies } from '@noctcore/auth-nestjs';
-import { displayName, type Uploads } from '@noctcore/uploads';
+import { displayName, UploadsUnavailableError, type Policy, type Uploads } from '@noctcore/uploads';
 import { InjectUploads } from '@noctcore/uploads-nestjs';
 
 import type { AppAuth } from './auth';
@@ -32,6 +32,33 @@ type IntentBody = { size?: unknown; type?: unknown; md5?: unknown; name?: unknow
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '');
 const num = (value: unknown): number => (typeof value === 'number' ? value : Number.NaN);
+
+/**
+ * Delete an object after the row that named it has moved on. The grant is
+ * spent and the row is already right, so a store outage must not turn the
+ * request into a retryable 503: log it and leave the orphan to the
+ * reconciler (or a retry job of your own). Anything else is a bug and throws.
+ */
+async function deleteAfterCommit(
+  uploads: Uploads,
+  policy: Policy,
+  key: Parameters<Uploads['delete']>[1],
+  logger: Logger,
+): Promise<boolean> {
+  try {
+    return await uploads.delete(policy, key);
+  } catch (error) {
+    if (!(error instanceof UploadsUnavailableError)) throw error;
+
+    logger.warn('An object was left for the reconciler: its delete failed', {
+      policy: policy.name,
+      source: error.source,
+      error: error.message,
+    });
+
+    return false;
+  }
+}
 
 /** The prefix the proxied upload route is mounted under (see upload.route.ts). */
 export const UPLOAD_ROUTE = '/uploads';
@@ -106,6 +133,8 @@ export class AuthController {
 /** Presigned: the browser uploads to the bucket with what the intent returns, then commits. */
 @Controller('avatar')
 export class AvatarController {
+  private readonly logger = new Logger(AvatarController.name);
+
   constructor(
     @InjectUploads() private readonly uploads: Uploads,
     @Inject(Rows) private readonly rows: Rows,
@@ -146,7 +175,7 @@ export class AvatarController {
     const old =
       previous === undefined ? null : this.uploads.parseKey(avatar, previous)?.ownedBy(user.id);
 
-    if (old) await this.uploads.delete(avatar, old);
+    if (old) await deleteAfterCommit(this.uploads, avatar, old, this.logger);
 
     return { key: result.key, size: result.size, type: result.type };
   }
@@ -217,7 +246,11 @@ export class DocumentController {
 
     this.rows.documents.delete(id);
 
-    return { deleted: await this.uploads.delete(document, owned) };
+    // The row is gone, so the document is deleted for the user whatever the
+    // store answers now; a failed delete is an orphan for the reconciler.
+    await deleteAfterCommit(this.uploads, document, owned, this.logger);
+
+    return { deleted: true };
   }
 
   /** Streams the file through the API with attachment, nosniff and a sandbox CSP. */
