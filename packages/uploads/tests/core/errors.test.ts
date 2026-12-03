@@ -221,6 +221,27 @@ describe('a spent grant is put back when nothing was sealed', () => {
     expect(r.audit.ofType('grant.restore_failed')).toHaveLength(1);
   });
 
+  it('a grant that expired before it could be put back is audited as skipped', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+
+    // The outage lasts past the grant's TTL, so there is nothing left to put back.
+    r.store.head = async () => {
+      r.clock.advance(10 * 60_000);
+
+      return down();
+    };
+
+    await expect(
+      r.uploads.commit(r.avatar, { grant, principalId: 'user-1' }),
+    ).rejects.toMatchObject({ source: 'object_store', retryable: false });
+
+    expect(r.audit.ofType('grant.restore_skipped')).toMatchObject([
+      { policy: 'avatar', principalId: 'user-1', reason: 'object_store' },
+    ]);
+    expect(r.audit.ofType('grant.restore_failed')).toEqual([]);
+  });
+
   it('a store outage while a proxied body is written puts the grant back', async () => {
     const r = await rig();
     const grant = await proxiedIntent(r);

@@ -11,6 +11,7 @@ import {
   hours,
   unsniffable,
   UploadsConfigError,
+  UploadsUnavailableError,
   type Policy,
   type UploadsConfig,
 } from '../../src';
@@ -227,6 +228,17 @@ describe('createUploads refuses in production', () => {
     await expect(
       createUploads(prod({ store: productionStore({ stageExpiration: 'absent' }) })),
     ).rejects.toThrow(/expiration rule on stage\//u);
+  });
+
+  it('a store whose inspect throws is an outage, not a raw error', async () => {
+    const store = productionStore();
+
+    store.inspect = () => Promise.reject(new Error('ECONNREFUSED 127.0.0.1:9000'));
+
+    const boot = createUploads(prod({ store }));
+
+    await expect(boot).rejects.toBeInstanceOf(UploadsUnavailableError);
+    await expect(boot).rejects.toMatchObject({ source: 'object_store', retryable: true });
   });
 
   it('a bucket report that is not exactly present and private: null, {}, unknown, Absent', async () => {

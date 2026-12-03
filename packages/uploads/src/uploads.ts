@@ -362,13 +362,11 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
    * Put a spent grant back, exactly as it was taken, for what is left of its
    * TTL. Only the caller that took it calls this, and only when nothing
    * sealed remains, so the grant still attaches at most once. False when it
-   * could not be put back (expired meanwhile, or the grant store failed).
+   * could not be put back (expired meanwhile, audited as `grant.restore_skipped`, or the grant store failed, audited as `grant.restore_failed`).
    */
   const restore = async (spent: Spent, reason: string): Promise<boolean> => {
     const { record } = spent;
     const ttl = record.expiresAt - clock.now();
-
-    if (ttl <= 0) return false;
 
     const event = {
       policy: record.policy,
@@ -376,6 +374,12 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
       scope: record.scope,
       reason,
     };
+
+    if (ttl <= 0) {
+      await audit.record({ type: 'grant.restore_skipped', ...event });
+
+      return false;
+    }
 
     try {
       if (!(await grants.create(spent.id, spent.raw, ttl)))
