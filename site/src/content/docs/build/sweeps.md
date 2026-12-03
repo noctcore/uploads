@@ -103,12 +103,24 @@ version path needs are listed under [Object stores](../stores/#erasing-a-prefix)
 What it cannot do: backups, replicas and snapshots of the bucket, a CDN cache that already holds a
 download, and copies your own code made elsewhere.
 
-Deleting one key erases it the same way: the S3 store's `delete` (behind `uploads.delete`, the
-orphan reconciler and the removal of a sealed copy a check refused) reads the bucket's versioning
-first and, on a versioned bucket, removes every version and delete marker of exactly that key, never
-a neighbour that merely shares its start. It needs the same permissions as a purge and follows the
+### Deleting one key and the sweeps
+
+Deleting one key erases it the same way: the S3 store's `delete` reads the bucket's versioning first
+and, on a versioned bucket (or one whose versioning it cannot read), removes every version and
+delete marker of exactly that key, never a neighbour that merely shares its start. It follows the
 same rule for R2 (never asked about versions), at the price of one GetBucketVersioning call per
-delete. A refused sealed copy is therefore erased at refusal time on a versioned bucket too.
+delete until the bucket has answered versioned. A refused sealed copy is therefore erased at refusal
+time on a versioned bucket too.
+
+Every caller of that delete needs `s3:GetBucketVersioning`, `s3:ListBucketVersions` and
+`s3:DeleteObjectVersion` on a versioned bucket, and on any bucket whose versioning the credentials
+cannot read: `purgeScope`, `uploads.delete`, `reconcile`, `sweepStaged` and the cleanup of the
+staged or sealed copy after a refused upload. `purgeScope` and `uploads.delete` throw without them.
+**`reconcile` and `sweepStaged` do not throw**: each key that cannot be deleted becomes a
+`cleanup.failed` audit event and a `failed` count in the result, and the run resolves. After an
+upgrade, orphans and abandoned staged objects can therefore quietly stop being collected. Check the
+permissions before upgrading, and alert on `cleanup.failed` events (and a non-zero `failed`).
+
 The boot check still asks for a `NoncurrentVersionExpiration` rule on `stage/`, because the
 bucket's own expiry rule (which no delete of the package triggers) only adds delete markers.
 

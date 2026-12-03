@@ -380,7 +380,7 @@ export class S3ObjectStore implements ObjectStore {
 
       previousFirst = first.VersionId;
 
-      await this.sendDeletes(key, entries);
+      await this.sendDeletes(`delete ${key}`, entries);
     }
   }
 
@@ -441,19 +441,27 @@ export class S3ObjectStore implements ObjectStore {
       : this.deleteCurrentObjects(prefix);
   }
 
+  private sawVersioned = false;
+
   /**
    * False when the profile has no versioning (R2: no versioning call is sent)
    * or the bucket answers that it was never versioned.
    */
   private async keepsVersions(): Promise<boolean> {
     if (!profileHasVersioning(this.profile)) return false;
+    // S3 cannot turn versioning off once it was on (only suspend it, which
+    // still keeps versions), so a versioned answer holds for the store's life.
+    // "Never versioned" and unreadable are asked again: it may be enabled later.
+    if (this.sawVersioned) return true;
 
     try {
       const { Status } = await this.client.send(
         new GetBucketVersioningCommand({ Bucket: this.bucket }),
       );
 
-      return versioningOf(Status) === 'versioned';
+      this.sawVersioned = versioningOf(Status) === 'versioned';
+
+      return this.sawVersioned;
     } catch {
       return true;
     }
@@ -469,7 +477,7 @@ export class S3ObjectStore implements ObjectStore {
       if (page.objects.length === 0) break;
 
       await this.sendDeletes(
-        prefix,
+        `deletePrefix ${prefix}`,
         page.objects.map(({ key }) => ({ Key: key })),
       );
 
@@ -542,7 +550,7 @@ export class S3ObjectStore implements ObjectStore {
 
       seenThrough = entries.at(-1)?.Key;
 
-      await this.sendDeletes(prefix, entries);
+      await this.sendDeletes(`deletePrefix ${prefix}`, entries);
 
       if (page.IsTruncated !== true) break;
     }
@@ -558,7 +566,7 @@ export class S3ObjectStore implements ObjectStore {
   }
 
   private async sendDeletes(
-    prefix: string,
+    what: string,
     objects: { Key: string; VersionId?: string }[],
   ): Promise<void> {
     const result = await this.client.send(
@@ -574,7 +582,7 @@ export class S3ObjectStore implements ObjectStore {
     if (first === undefined) return;
 
     throw new Error(
-      `deletePrefix ${prefix}: ${failed.length} object(s) were not deleted (first: ${first.Key ?? '?'} ${first.Code ?? ''})`,
+      `${what}: ${failed.length} object(s) were not deleted (first: ${first.Key ?? '?'} ${first.Code ?? ''})`,
     );
   }
 

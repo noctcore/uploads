@@ -91,17 +91,23 @@ for a quick local loop (`docker compose up s3rver`); the conformance suite runs 
 
 ## Erasing a prefix
 
-`purgeScope` calls the store's `deletePrefix`, and a single-key `delete` follows the same rules. On `aws`, `rustfs` and `s3rver` the S3 store first
-reads GetBucketVersioning; a versioned bucket (`Enabled` or `Suspended`), or one whose versioning it
-cannot read, is erased version by version, so the credentials need these permissions on top of
+`purgeScope` calls the store's `deletePrefix`, and a single-key `delete` follows the same rules. On
+`aws`, `rustfs` and `s3rver` the S3 store first reads GetBucketVersioning; a versioned bucket
+(`Enabled` or `Suspended`), or one whose versioning it cannot read, is erased version by version.
+That includes an unversioned bucket whose credentials lack `s3:GetBucketVersioning`: an unreadable
+status counts as versioned. A versioned answer is remembered for the life of the store (S3 cannot
+turn versioning off); "never versioned" is asked again on the next delete. The credentials need
+these permissions on top of
 `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket`:
 
 - `s3:GetBucketVersioning`
 - `s3:ListBucketVersions`
 - `s3:DeleteObjectVersion`
 
-Without them a purge or a delete on a versioned AWS bucket fails (it throws, it never reports success) rather than leaving
-versions behind. `r2` has no object versioning, so the R2 profile never calls GetBucketVersioning or
+Without them a purge or a single delete fails on a versioned bucket, and on any bucket whose
+versioning status the credentials cannot read (it throws, it never reports success) rather than
+leaving versions behind. The sweeps behave differently, see
+[Sweeps](../sweeps/#deleting-one-key-and-the-sweeps). `r2` has no object versioning, so the R2 profile never calls GetBucketVersioning or
 ListObjectVersions: the documented "Object Read & Write" token is enough.
 
 ## The bucket report

@@ -99,7 +99,8 @@ put back because nothing was sealed, so the same request can be sent again. From
 upload is already sealed and the grant spent, so the route answers `retryable: false` and a retry
 would meet an expired grant. The cause is logged, never sent. Every call's refusals and throws are in [Errors and refusals](../../reference/errors/).
 
-If `accepted` throws, the upload is already sealed: the client gets a 500 (`internal`), the grant is
+If `accepted` throws, the upload is already sealed: the client gets a 500 (`internal`), or a 503 with
+`retryable: false` when what it threw is an `UploadsUnavailableError`. Either way the grant is
 spent, and the sealed object is left in the bucket until the orphan reconciler finds it after its
 age floor (see [Sweeps](../sweeps/)). Keep `accepted` small and retry-safe, or catch your own
 failure and answer with it.

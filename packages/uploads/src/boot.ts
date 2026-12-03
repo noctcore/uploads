@@ -219,7 +219,12 @@ async function checkProduction(input: BootInput): Promise<void> {
   );
 }
 
-/** Run every boot refusal, then record the operator assertions. Throws {@link UploadsConfigError}. */
+/**
+ * Run every boot refusal, then record the operator assertions. Throws
+ * `UploadsConfigError` for a setup that cannot keep the package's
+ * promises, and `UploadsUnavailableError` when the object store cannot
+ * answer the bucket inspection (an outage, not a verdict on the setup).
+ */
 export async function runBootChecks(input: BootInput): Promise<void> {
   const environments: readonly string[] = ['production', 'development', 'test'];
 
