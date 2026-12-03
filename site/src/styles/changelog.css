@@ -1,0 +1,568 @@
+/*
+ * The changelog page (components/changelog/). Open bands between hairlines
+ * instead of boxes, Manrope for headings, DM Mono for chips. A release is a
+ * band; behaviour changes sit in Starlight's caution aside and the upgrading
+ * list carries the brand's stop color; the full text of an entry is a details
+ * element.
+ */
+
+.nc-cl {
+  --cl-gap: 1.75rem;
+  --cl-warn: var(--nc-stop);
+  max-width: 46rem;
+}
+
+/* ---------- Jump list ---------- */
+.nc-cl-jump {
+  margin: 0 0 2.25rem;
+  padding: 0.9rem 0 0;
+  border-top: 1px solid var(--nc-line);
+}
+
+.nc-cl-jump__label {
+  margin: 0 0 0.6rem;
+  font-family: var(--nc-font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nc-muted);
+}
+
+.nc-cl-jump ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nc-cl-jump a {
+  display: inline-block;
+  padding: 0.18rem 0.6rem;
+  border: 1px solid var(--nc-line);
+  border-radius: var(--nc-radius);
+  font-family: var(--nc-font-mono);
+  font-size: 0.8125rem;
+  color: var(--nc-text);
+  text-decoration: none;
+}
+
+/* A run's jump link: its date, then what it published. */
+.nc-cl-jump a.nc-cl-jump__run {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.35rem 0.65rem;
+  font-family: var(--nc-font);
+  line-height: 1.3;
+}
+
+.nc-cl-jump__date {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--nc-text-strong);
+}
+
+.nc-cl-jump__versions {
+  font-family: var(--nc-font-mono);
+  font-size: 0.75rem;
+  color: var(--nc-muted);
+}
+
+.nc-cl-jump a:focus-visible,
+.nc-cl-meta a:focus-visible,
+.nc-cl-tag:focus-visible,
+.nc-cl-published a:focus-visible {
+  outline: 2px solid var(--nc-accent);
+  outline-offset: 2px;
+}
+
+.nc-cl-jump a:hover {
+  border-color: var(--nc-accent);
+  color: var(--nc-accent-strong);
+}
+
+/* ---------- A version ---------- */
+.nc-cl-version {
+  margin: 0 0 3.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--nc-line);
+  scroll-margin-top: 4rem;
+}
+
+.nc-cl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.nc-cl-head h2,
+.nc-cl-group h3,
+.nc-cl-upgrade h3 {
+  position: relative;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  font-family: var(--nc-font-display);
+  letter-spacing: var(--nc-display-tracking);
+  color: var(--nc-text-strong);
+  scroll-margin-top: calc(var(--sl-nav-height, 3.5rem) + 1rem);
+}
+
+.nc-cl-head h2 {
+  font-size: 2rem;
+  font-weight: var(--nc-display-weight);
+  font-variant-numeric: tabular-nums;
+}
+
+.nc-cl-head time {
+  font-family: var(--nc-font-mono);
+  font-size: 0.8125rem;
+  color: var(--nc-muted);
+}
+
+/* The release tag of a run, linking to its GitHub release. */
+.nc-cl .nc-cl-tag {
+  font-size: 0.875rem;
+  color: var(--nc-muted);
+  text-underline-offset: 0.18em;
+}
+
+.nc-cl .nc-cl-tag:hover {
+  color: var(--nc-accent-strong);
+}
+
+/* What a run published: one chip per package, each its own anchor. */
+.nc-cl-published {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.5rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nc-cl-published li {
+  margin: 0;
+  scroll-margin-top: calc(var(--sl-nav-height, 3.5rem) + 1rem);
+}
+
+.nc-cl-published a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--nc-line);
+  border-radius: var(--nc-radius);
+  font-family: var(--nc-font-mono);
+  font-size: 0.875rem;
+  color: var(--nc-text-soft);
+  text-decoration: none;
+}
+
+.nc-cl-published a:hover {
+  border-color: var(--nc-accent);
+}
+
+.nc-cl-published li:target a {
+  border-color: var(--nc-accent);
+  background: var(--nc-accent-soft);
+}
+
+.nc-cl-published__version {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--nc-text-strong);
+}
+
+.nc-cl-anchor {
+  margin-inline-start: 0.5rem;
+  font-family: var(--nc-font-mono);
+  font-size: 0.7em;
+  font-weight: 400;
+  color: var(--nc-muted);
+  text-decoration: none;
+  opacity: 0;
+}
+
+.nc-cl-head h2:hover .nc-cl-anchor,
+.nc-cl-upgrade h3:hover .nc-cl-anchor,
+.nc-cl-anchor:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .nc-cl-anchor {
+    opacity: 1;
+  }
+}
+
+/* ---------- Groups ---------- */
+.nc-cl-group {
+  margin: 0 0 var(--cl-gap);
+}
+
+.nc-cl-group h3 {
+  margin-bottom: 0.25rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--nc-line-soft);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--nc-text-strong);
+}
+
+.nc-cl .starlight-aside {
+  margin: 0 0 var(--cl-gap);
+}
+
+.nc-cl-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nc-cl-entry {
+  margin: 0;
+  padding: 0.85rem 0;
+  border-top: 1px solid var(--nc-line-soft);
+}
+
+.nc-cl-entry:first-child {
+  border-top: 0;
+}
+
+.nc-cl .starlight-aside .nc-cl-entry {
+  border-top-color: color-mix(in oklab, var(--cl-warn) 25%, transparent);
+}
+
+.nc-cl .nc-cl-line {
+  margin: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--nc-text-strong);
+}
+
+.nc-cl .nc-cl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.75rem;
+  margin: 0.4rem 0 0;
+  font-family: var(--nc-font-mono);
+  font-size: 0.8125rem;
+  color: var(--nc-muted);
+}
+
+.nc-cl-pkg {
+  padding: 0 0.45rem;
+  border: 1px solid var(--nc-line);
+  border-radius: var(--nc-radius);
+  color: var(--nc-text-soft);
+}
+
+.nc-cl-meta a {
+  color: var(--nc-accent);
+  text-underline-offset: 0.18em;
+}
+
+.nc-cl-closes {
+  color: var(--nc-muted);
+}
+
+/* ---------- Full text ---------- */
+.nc-cl-details {
+  margin-top: 0.55rem;
+}
+
+.nc-cl-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.75rem;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--nc-accent);
+  text-underline-offset: 0.18em;
+}
+
+.nc-cl-details > summary::before {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  rotate: -45deg;
+}
+
+.nc-cl-details[open] > summary::before {
+  rotate: 45deg;
+}
+
+.nc-cl-details > summary::marker,
+.nc-cl-details > summary::-webkit-details-marker {
+  display: none;
+  content: '';
+}
+
+.nc-cl-details > summary:hover {
+  text-decoration: underline;
+}
+
+.nc-cl-details > summary:focus-visible {
+  outline: 2px solid var(--nc-accent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.nc-cl-details[open] > summary {
+  margin-bottom: 0.5rem;
+}
+
+/* ---------- Rendered Markdown ---------- */
+.nc-cl-prose {
+  font-size: 0.9375rem;
+  line-height: 1.7;
+  color: var(--nc-text);
+  overflow-wrap: anywhere;
+}
+
+.nc-cl-prose > :first-child {
+  margin-top: 0;
+}
+
+.nc-cl-prose > :last-child {
+  margin-bottom: 0;
+}
+
+.nc-cl-prose p,
+.nc-cl-prose ul,
+.nc-cl-prose ol,
+.nc-cl-prose pre,
+.nc-cl-prose table {
+  margin: 0 0 0.8rem;
+}
+
+.nc-cl-prose ul,
+.nc-cl-prose ol {
+  padding-inline-start: 1.25rem;
+}
+
+.nc-cl-prose a {
+  color: var(--nc-accent);
+  text-underline-offset: 0.18em;
+}
+
+.nc-cl-prose code,
+.nc-cl-line code {
+  padding: 0.08em 0.3em;
+  border-radius: 3px;
+  background: var(--nc-code-bg);
+  font-family: var(--nc-font-mono);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+
+.nc-cl-prose pre {
+  overflow-x: auto;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--nc-line-soft);
+  border-radius: var(--nc-radius);
+  background: var(--nc-code-bg);
+}
+
+.nc-cl-prose pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.8125rem;
+}
+
+.nc-cl-prose table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.nc-cl-prose th,
+.nc-cl-prose td {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--nc-line-soft);
+  text-align: start;
+}
+
+.nc-cl-label {
+  margin: 0 0 0.2rem;
+  font-family: var(--nc-font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nc-muted);
+}
+
+/* ---------- Upgrading ---------- */
+.nc-cl-upgrade {
+  margin-top: 2rem;
+  padding: 1rem 0 0;
+  border-top: 1px dashed var(--nc-line);
+}
+
+.nc-cl-upgrade {
+  scroll-margin-top: 4rem;
+}
+
+.nc-cl-upgrade h3 {
+  margin-bottom: 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.nc-cl-none {
+  margin: 0;
+  color: var(--nc-muted);
+}
+
+.nc-cl-todo {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Each thing to read is its own hairline box, edged in the stop color. */
+.nc-cl-todo > li {
+  margin: 0 0 0.75rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--cl-warn) 45%, var(--nc-line));
+  border-radius: var(--nc-radius);
+}
+
+.nc-cl .nc-cl-todo__what {
+  margin: 0 0 0.4rem;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--nc-text-strong);
+}
+
+.nc-cl-todo .nc-cl-prose + .nc-cl-prose {
+  margin-top: 0.6rem;
+}
+
+/* ---------- Earliest releases ---------- */
+.nc-cl-version--summary .nc-cl-head h2 {
+  font-size: 1.5rem;
+}
+
+@media (max-width: 40rem) {
+  .nc-cl-head h2 {
+    font-size: 1.625rem;
+  }
+
+  .nc-cl-jump ul {
+    gap: 0.35rem;
+  }
+}
+
+/* ---------- Counts, folded upgrading list, commit ---------- */
+.nc-cl .nc-cl-count {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--nc-muted);
+}
+
+.nc-cl-fold > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  cursor: pointer;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--nc-accent);
+}
+
+.nc-cl-fold > summary::before {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  rotate: -45deg;
+}
+
+.nc-cl-fold[open] > summary::before {
+  rotate: 45deg;
+}
+
+.nc-cl-fold > summary::marker,
+.nc-cl-fold > summary::-webkit-details-marker {
+  display: none;
+  content: '';
+}
+
+.nc-cl-fold > summary:focus-visible {
+  outline: 2px solid var(--nc-accent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.nc-cl-fold[open] > summary {
+  margin-bottom: 1rem;
+}
+
+.nc-cl .nc-cl-commit {
+  margin: 0.6rem 0 0;
+  font-family: var(--nc-font-mono);
+  font-size: 0.8125rem;
+  color: var(--nc-muted);
+}
+
+.nc-cl-commit a {
+  color: var(--nc-accent);
+}
+
+/* ---------- Touch targets (44px) ---------- */
+@media (pointer: coarse), (max-width: 40rem) {
+  .nc-cl-jump a,
+  .nc-cl-published a,
+  .nc-cl-details > summary,
+  .nc-cl-fold > summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  .nc-cl-jump ul {
+    gap: 0.1rem 0.5rem;
+  }
+
+  .nc-cl-jump a.nc-cl-jump__run {
+    align-items: flex-start;
+    justify-content: center;
+  }
+
+  .nc-cl-meta {
+    gap: 0 0.9rem;
+  }
+
+  .nc-cl-meta a,
+  .nc-cl-meta .nc-cl-pkg {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  .nc-cl-meta .nc-cl-pkg {
+    min-height: 0;
+    padding-block: 0.1rem;
+  }
+
+  .nc-cl-commit a {
+    display: inline-block;
+    padding-block: 0.75rem;
+    margin-block: -0.75rem;
+  }
+}
