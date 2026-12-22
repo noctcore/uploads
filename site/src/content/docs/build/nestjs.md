@@ -159,4 +159,5 @@ export class AppModule {}
 
 This registers `uploads.staged` and one `uploads.orphans.<policy>` per listed policy as jobs sweeps,
 so one replica runs each tick. The sweeps entry is separate, so an app without jobs never loads it:
-see [Sweeps](../sweeps/) for the schedules and for running them from another scheduler.
+see [Sweeps](../sweeps/) for the schedules and for running them from another scheduler, such as a
+plain cron that fires on every replica.

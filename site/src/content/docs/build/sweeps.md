@@ -61,9 +61,10 @@ It deletes at most 200 objects per scope per run and lists at most 50,000 (`orph
 early reports `truncated: true` and a `resumeAfter` key, and the next run of the same instance for
 that policy continues after it, starting over once it reaches the end (pass `startAfter` with a key,
 or `null` for the start, to choose yourself). Each replica keeps its own position in memory, so a
-restart begins again at the start of the prefix. Every run returns its counts (`listed`, `claimed`,
-`orphans`, `young`, `undated`, `preRestore`, `foreign`, `capped`, `deleted`, `failed`) for your
-metrics.
+restart begins again at the start of the prefix. Every run returns `skipped` (see
+[A plain cron on several replicas](#a-plain-cron-on-several-replicas)) and its counts (`listed`,
+`claimed`, `orphans`, `young`, `undated`, `preRestore`, `foreign`, `capped`, `deleted`, `failed`) for
+your metrics.
 
 ## Erasing a scope
 
@@ -144,15 +145,104 @@ UploadsSweepsModule.register({
 | `uploads.orphans.<policy>` | `reconcile(policy, { claimIndex, armed })` | `{ cron: '30 3 * * *', tz: 'UTC' }` |
 
 A jobs sweep runs once per tick across every replica, and a failed tick is counted and retried at
-the next one, so there is no hand-written lock. Each tick logs its counts through Nest's `Logger`
-and returns them as the job's result. The module refuses a policy `UploadsModule` does not know, the
-same policy twice, and a `claimIndex` provider that is not a `ClaimIndex`.
+the next one, so there is no hand-written lock and no `runClaim` to pass. Each tick
+logs its counts through Nest's `Logger` and returns them as the job's result. The module refuses a
+policy `UploadsModule` does not know, the same policy twice, and a `claimIndex` provider that is not a `ClaimIndex`.
 
 ## Without jobs
 
-Call the functions from whatever runs your scheduled work, on one replica at a time:
+Call the functions from whatever runs your scheduled work:
 
 ```ts
 await uploads.sweepStaged();
 await uploads.reconcile(avatar, { claimIndex: avatarClaims, armed: true });
+```
+
+### A plain cron on several replicas
+
+A plain cron fires on every replica, so three replicas list the bucket three times per tick. That is
+safe, because the sweeps may run twice, but it costs list calls. Pass `runClaim` and one replica runs
+the tick while the others skip it. With `@nestjs/schedule`:
+
+```ts
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { minutes, type Uploads } from '@noctcore/uploads';
+import { UPLOADS } from '@noctcore/uploads-nestjs';
+
+@Injectable()
+export class UploadsCleanup {
+  private readonly logger = new Logger(UploadsCleanup.name);
+
+  constructor(
+    @Inject(UPLOADS) private readonly uploads: Uploads,
+    private readonly avatarClaims: AvatarClaims,
+  ) {}
+
+  @Cron('0 * * * *')
+  async staged() {
+    const result = await this.uploads.sweepStaged({ runClaim: { ttl: minutes(30) } });
+
+    if (!result.skipped) this.logger.log('Staged sweep finished', result);
+  }
+
+  @Cron('30 3 * * *', { timeZone: 'UTC' })
+  async orphans() {
+    const result = await this.uploads.reconcile(avatar, {
+      claimIndex: this.avatarClaims,
+      armed: true,
+      runClaim: { ttl: minutes(30) },
+    });
+
+    if (!result.skipped) this.logger.log('Orphan sweep finished', result);
+  }
+}
+```
+
+The claim is one short-lived key in the grant store you already have. The package names it: one for
+`sweepStaged` and one per policy for `reconcile`, so they never block each other.
+
+**A skipped run says so.** Both results carry `skipped`. When it is true, this replica listed nothing,
+every count is 0 and `resumeAfter` is null. Check it before you record metrics, or a skipped run looks
+like a clean bucket. Without `runClaim` it is always false.
+
+**Choosing the ttl.** The claim is not released when the run ends. Replicas' clocks differ, and a
+replica that is late would otherwise run the same tick again. So the ttl must be:
+
+- longer than the largest clock difference between your replicas;
+- shorter than the interval between ticks minus that difference, or the next tick is skipped too.
+
+Half the interval leaves the most room on both sides. For an hourly cron and `minutes(30)`: replica A
+claims the 10:00 tick, replica B's clock is 5 seconds behind and it finds the claim held, the claim
+expires at 10:30, and the 11:00 tick is free again. With `hours(1)` the claim taken a moment after
+10:00 can still be live at 11:00, and that tick is lost. A daily sweep works with the same 30 minutes.
+
+This needs a schedule that follows the clock. A timer that counts from the start of the process
+(`setInterval`, `@Interval`) fires at a different moment on each replica, and a replica that fires
+after the ttl runs again.
+
+**What it does not do:**
+
+- It is a cost saver, not a lock. A run that takes longer than the ttl can overlap the next one, which
+  is as safe as running without a claim.
+- A run that throws keeps its claim. The tick is lost and the first tick after the ttl runs.
+- When the grant store cannot answer, the call throws `UploadsUnavailableError` with source
+  `grant_store`. It does not run without the claim.
+- The memory grant store lives in one process, so a claim there only holds inside that process.
+  Production refuses that store at boot.
+- Two apps, or two environments, on one Redis share the claim names. Give each its own `prefix` in
+  `redisGrantStore`, or one app's sweep skips because the other's ran.
+
+**A shared position.** Each replica keeps its own position in memory, and a different replica may win
+each tick. A prefix larger than one run's cap is then covered more slowly, because each winner
+continues from its own last position. To share one position, store `resumeAfter` yourself and pass it
+back as `startAfter`. Save it only when the run was not skipped:
+
+```ts
+const result = await uploads.sweepStaged({
+  startAfter: await positions.get('staged'), // a key, or null for the start
+  runClaim: { ttl: minutes(30) },
+});
+
+if (!result.skipped) await positions.set('staged', result.resumeAfter);
 ```
