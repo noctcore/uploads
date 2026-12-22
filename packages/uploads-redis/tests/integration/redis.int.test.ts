@@ -158,6 +158,7 @@ for (const [name, url] of [
         const [key] = keys as [string];
         const ttl = await redis.pttl(key);
 
+        expect(await redis.get(key)).toBe('{"run":"staged"}');
         expect(ttl).toBeGreaterThan(0);
         expect(ttl).toBeLessThanOrEqual(minutes(1));
 
