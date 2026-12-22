@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { md5Base64 } from '../../src/browser';
+import { Md5 } from '../../src/browser/md5';
 import { md5 } from '../support';
 
 const encoder = new TextEncoder();
@@ -113,5 +114,31 @@ describe('md5Base64', () => {
     for (const chunk of chunks) expected.update(chunk);
 
     await expect(md5Base64(streaming(chunked(chunks)))).resolves.toBe(expected.digest('base64'));
+  });
+
+  // A policy goes up to 5 GiB, past the 2^32 bytes a 32-bit byte counter holds.
+  // Too much to hash here, so the counter is set just short of it, and the
+  // padding block that `digest` should build is written by hand.
+  it('counts the bytes of a 5 GiB file', () => {
+    const block = new Uint8Array(64);
+    const seeded = new Md5();
+    const byHand = new Md5();
+
+    (seeded as unknown as { bytes: number }).bytes = 5 * 2 ** 30 - block.length;
+    seeded.update(block);
+
+    // 0x80, zeros, then 5 * 2^33 bits: nothing in the low word, 10 in the high.
+    const padding = new Uint8Array(64);
+
+    padding[0] = 0x80;
+    padding[60] = 10;
+    byHand.update(block);
+    byHand.update(padding);
+
+    // Two whole blocks, so the state of `byHand` is the digest as it stands.
+    const state = byHand as unknown as Record<'a' | 'b' | 'c' | 'd', number>;
+    const expected = Buffer.from(Int32Array.of(state.a, state.b, state.c, state.d).buffer);
+
+    expect(Buffer.from(seeded.digest())).toEqual(expected);
   });
 });
