@@ -111,6 +111,8 @@ export default tseslint.config(
     // The `./browser` entry runs in a page: it imports nothing outside its own
     // folder (the rest of the package is Node code, and so is every bare
     // specifier a bundler would have to polyfill) and it uses no Node global.
+    // `globalThis` and its other names are banned too: a Node global read off
+    // them passes the bare-name check, and typechecks against @types/node.
     files: ['packages/uploads/src/browser/**/*.ts'],
     rules: {
       'no-restricted-imports': [
@@ -126,8 +128,9 @@ export default tseslint.config(
       ],
       'no-restricted-globals': [
         'error',
-        ...['Buffer', 'process', 'global', 'require', 'module', '__dirname', '__filename'],
-        ...['setImmediate', 'clearImmediate'],
+        ...['Buffer', 'process', 'global', 'require', 'module', 'exports'],
+        ...['__dirname', '__filename', 'setImmediate', 'clearImmediate'],
+        ...['globalThis', 'self', 'window'],
       ],
       'no-restricted-syntax': [
         'error',
