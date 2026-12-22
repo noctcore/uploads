@@ -329,6 +329,7 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
     detail: string,
     policy: Policy,
     record: GrantRecord | null,
+    actualBytes: number | null = null,
   ): Promise<Refused<R>> => {
     await audit.record({
       type: 'upload.refused',
@@ -337,6 +338,8 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
       scope: record?.scope ?? null,
       reason,
       detail,
+      declaredBytes: record?.size ?? null,
+      actualBytes,
     });
 
     return { ok: false, reason };
@@ -353,6 +356,8 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
       principalId: input.principalId,
       scope: input.scope,
       reason,
+      // The intent's size is unchecked input: only a number reaches the event.
+      declaredBytes: Number.isFinite(input.size) ? input.size : null,
     });
 
     return { ok: false, reason };
@@ -481,7 +486,7 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
       // Nothing was uploaded yet: the client may finish its PUT and commit again.
       if (sealed.reason === 'missing') await restore(spent, 'missing');
 
-      return refuseUpload(sealed.reason, sealed.detail, policy, record);
+      return refuseUpload(sealed.reason, sealed.detail, policy, record, sealed.actualBytes);
     }
 
     await audit.record({
@@ -690,6 +695,7 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
           `Content-Length ${length}, declared ${record.size}`,
           policy,
           record,
+          length,
         );
 
       const guard = new ExactLengthGuard(record.size);
@@ -726,6 +732,9 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
           error instanceof Error ? error.message : String(error),
           policy,
           record,
+          // The guard's own count, whatever error the store surfaced. A store
+          // that failed over a body that was fine measured nothing.
+          clientFault ? guard.bytesSeen : null,
         );
       }
 

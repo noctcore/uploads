@@ -1,5 +1,7 @@
 // The lifecycle end to end on the memory stores: audit ordering, intent
 // refusals, both presign binds, proxied receive, downloads and usage errors.
+import { Readable } from 'node:stream';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -21,6 +23,7 @@ import {
   PNG,
   presignedUpload,
   rig,
+  sizes,
 } from '../support';
 
 describe('intent', () => {
@@ -236,7 +239,6 @@ describe('receive', () => {
       type: 'application/pdf',
     });
 
-    const { Readable } = await import('node:stream');
     let sent = false;
 
     const body = new Readable({
@@ -265,6 +267,206 @@ describe('receive', () => {
     });
 
     expect(r.store.keys()).toEqual([]);
+    // The count is what arrived before the break.
+    expect(sizes(r)).toEqual({ declaredBytes: 100, actualBytes: PDF.length });
+  });
+});
+
+describe('sizes on the refusal events', () => {
+  it('intent.refused carries the size asked for, and only ever a finite number', async () => {
+    const r = await rig();
+
+    const cases: readonly [unknown, number | null][] = [
+      [0, 0],
+      [-5, -5],
+      [1.5, 1.5],
+      [Number.NaN, null],
+      [Number.POSITIVE_INFINITY, null],
+      ['10', null],
+      [undefined, null],
+      [{ size: 1 }, null],
+    ];
+
+    for (const [size, declaredBytes] of cases) {
+      await r.uploads.intent(r.avatar, avatarIntent(PNG, { size: size as number }));
+      expect(r.audit.ofType('intent.refused').at(-1)?.declaredBytes).toBe(declaredBytes);
+    }
+
+    // Refused for something else: the size asked for is still there.
+    await r.uploads.intent(r.avatar, avatarIntent(PNG, { type: 'image/gif' }));
+    expect(r.audit.ofType('intent.refused').at(-1)?.declaredBytes).toBe(PNG.length);
+  });
+
+  it('carries no size when no grant record was read', async () => {
+    const r = await rig();
+    const grant = 'A'.repeat(43);
+
+    await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' });
+    expect(sizes(r)).toEqual({ declaredBytes: null, actualBytes: null });
+
+    await r.uploads.receive(r.document, {
+      grant,
+      contentType: 'text/plain',
+      contentLength: 10,
+      body: bodyOf(PDF),
+    });
+
+    expect(sizes(r)).toEqual({ declaredBytes: null, actualBytes: null });
+
+    await r.uploads.receive(r.document, {
+      grant,
+      contentType: 'application/octet-stream',
+      contentLength: 10,
+      body: bodyOf(PDF),
+    });
+
+    expect(sizes(r)).toEqual({ declaredBytes: null, actualBytes: null });
+  });
+
+  it('expired carries the declared size of the record it read, and nothing measured', async () => {
+    const lax = memoryGrantStore();
+    const create = lax.create.bind(lax);
+
+    // Keeps the record past its expiry, so the record's own expiresAt decides.
+    lax.create = (id, record) => create(id, record, 365 * 24 * 60 * 60_000);
+
+    const r = await rig({ config: { grants: lax } });
+    const expired = { declaredBytes: PNG.length, actualBytes: null };
+    const commit = { principalId: 'user-1' };
+
+    await r.uploads.commit(r.avatar, {
+      grant: await presignedUpload(r, PNG),
+      principalId: 'user-2',
+    });
+
+    expect(sizes(r)).toEqual(expired);
+
+    await r.uploads.commit(r.document, { ...commit, grant: await presignedUpload(r, PNG) });
+    expect(sizes(r)).toEqual(expired);
+
+    await r.uploads.receive(r.avatar, {
+      grant: await presignedUpload(r, PNG),
+      contentType: 'application/octet-stream',
+      contentLength: 999,
+      body: bodyOf(PNG),
+    });
+
+    expect(sizes(r)).toEqual(expired);
+
+    const moved = await presignedUpload(r, PNG);
+
+    r.fence.bump('user-1');
+    await r.uploads.commit(r.avatar, { ...commit, grant: moved });
+    expect(sizes(r)).toEqual(expired);
+
+    const late = await presignedUpload(r, PNG);
+
+    r.clock.advance(5 * 60_000 + 1);
+    await r.uploads.commit(r.avatar, { ...commit, grant: late });
+    expect(sizes(r)).toEqual(expired);
+
+    expect(r.audit.ofType('upload.refused').map((event) => event.detail)).toEqual([
+      'grant presented by another principal',
+      'grant is for policy avatar',
+      'grant is for the presigned shape',
+      'session epoch moved',
+      'grant expired',
+    ]);
+  });
+
+  it('a presigned commit reports the staged size, and the client gets the reason alone', async () => {
+    const r = await rig();
+
+    const commit = async (grant: string) =>
+      r.uploads.commit(r.avatar, { grant, principalId: 'user-1' });
+
+    const measured = { declaredBytes: PNG.length, actualBytes: PNG.length };
+
+    const intent = await r.uploads.intent(r.avatar, avatarIntent(PNG));
+
+    expect(await commit(intent.ok ? intent.grant : '')).toStrictEqual({
+      ok: false,
+      reason: 'missing',
+    });
+
+    expect(sizes(r)).toEqual({ declaredBytes: PNG.length, actualBytes: null });
+
+    const reversed = new Uint8Array([...PNG].reverse());
+
+    expect(await commit(await presignedUpload(r, reversed))).toStrictEqual({
+      ok: false,
+      reason: 'signature',
+    });
+
+    expect(sizes(r)).toEqual(measured);
+
+    const pdf = new Uint8Array(PNG.length);
+
+    pdf.set(PDF.subarray(0, PNG.length));
+
+    expect(await commit(await presignedUpload(r, pdf))).toStrictEqual({
+      ok: false,
+      reason: 'type',
+    });
+
+    expect(sizes(r)).toEqual(measured);
+
+    r.scanner.setVerdict({ kind: 'infected', signature: 'Eicar-Test-Signature' });
+
+    expect(await commit(await presignedUpload(r, PNG))).toStrictEqual({
+      ok: false,
+      reason: 'infected',
+    });
+
+    expect(sizes(r)).toEqual(measured);
+
+    const moved = await presignedUpload(r, PNG);
+
+    r.store.copy = () => Promise.resolve('changed');
+
+    expect(await commit(moved)).toStrictEqual({ ok: false, reason: 'changed' });
+    expect(sizes(r)).toEqual(measured);
+  });
+
+  it('a proxied upload reports the sealed size on the seal refusals', async () => {
+    const r = await rig();
+
+    const send = async (bytes: Uint8Array) => {
+      const intent = await r.uploads.intent(r.document, {
+        principalId: 'user-1',
+        scope: 't',
+        size: bytes.length,
+        type: 'application/pdf',
+      });
+
+      return r.uploads.receive(r.document, {
+        grant: intent.ok ? intent.grant : '',
+        contentType: 'application/octet-stream',
+        contentLength: bytes.length,
+        body: bodyOf(bytes),
+      });
+    };
+
+    const sized = (bytes: Uint8Array) => ({
+      declaredBytes: bytes.length,
+      actualBytes: bytes.length,
+    });
+
+    expect(await send(PNG)).toStrictEqual({ ok: false, reason: 'type' });
+    expect(sizes(r)).toEqual(sized(PNG));
+
+    const junk = new Uint8Array(12).fill(1);
+
+    expect(await send(junk)).toStrictEqual({ ok: false, reason: 'signature' });
+    expect(sizes(r)).toEqual(sized(junk));
+
+    r.scanner.setVerdict({ kind: 'infected', signature: 'Eicar-Test-Signature' });
+    expect(await send(PDF)).toStrictEqual({ ok: false, reason: 'infected' });
+    expect(sizes(r)).toEqual(sized(PDF));
+
+    r.store.copy = () => Promise.resolve('changed');
+    expect(await send(PDF)).toStrictEqual({ ok: false, reason: 'changed' });
+    expect(sizes(r)).toEqual(sized(PDF));
   });
 });
 

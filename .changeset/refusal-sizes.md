@@ -1,0 +1,13 @@
+---
+'@noctcore/uploads': minor
+---
+
+The `upload.refused` audit event now carries `declaredBytes` and `actualBytes`, and `intent.refused` carries `declaredBytes`, so a near miss can be told from abuse without reading the detail.
+
+Behaviour change: your audit hook receives the new fields on these two events. Both are always present and null when unknown. What `intent`, `commit` and `receive` return to the caller is unchanged.
+
+Action needed: a test or fake that builds one of these events by hand must add the new fields. An audit sink with a fixed set of columns needs room for them.
+
+Docs: /reference/errors/
+
+`actualBytes` is a lower bound for a proxied body that ran too long, because reading stops at the first chunk past the declared size. The `declaredBytes` of `intent.refused` is what the caller passed, unchecked, and null when it is not a finite number.

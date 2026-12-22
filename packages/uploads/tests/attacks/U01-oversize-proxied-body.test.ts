@@ -11,7 +11,8 @@ import { Readable } from 'node:stream';
 
 import { describe, expect, it } from 'vitest';
 
-import { bodyOf, PDF, rig } from '../support';
+import { UploadsUnavailableError, UploadsUsageError } from '../../src';
+import { bodyOf, PDF, rig, sizes } from '../support';
 
 async function proxiedGrant(size: number) {
   const r = await rig();
@@ -60,6 +61,8 @@ describe('U1 oversize-stream-aborts-at-declared-length', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(pulled).toBe(pulledAtRefusal);
     expect(r.store.keys()).toEqual([]);
+    // Cut off at the first chunk past the declared size: a lower bound of what was coming.
+    expect(sizes(r)).toEqual({ declaredBytes: PDF.length, actualBytes: chunk.length });
     endless.destroy();
   });
 
@@ -75,6 +78,7 @@ describe('U1 oversize-stream-aborts-at-declared-length', () => {
 
     expect(result).toEqual({ ok: false, reason: 'length' });
     expect(r.store.keys()).toEqual([]);
+    expect(sizes(r)).toEqual({ declaredBytes: PDF.length + 10, actualBytes: PDF.length });
   });
 
   it('refuses transfer-encoding even with a Content-Length that matches the declared size', async () => {
@@ -91,6 +95,8 @@ describe('U1 oversize-stream-aborts-at-declared-length', () => {
     ).toEqual({ ok: false, reason: 'length' });
 
     expect(r.store.keys()).toEqual([]);
+    // Refused before the grant was read or a byte counted.
+    expect(sizes(r)).toEqual({ declaredBytes: null, actualBytes: null });
   });
 
   it('refuses a chunked body and a missing or different Content-Length', async () => {
@@ -118,12 +124,66 @@ describe('U1 oversize-stream-aborts-at-declared-length', () => {
       reason: 'length',
     });
 
+    // No exact length: nothing was measured and no grant was read.
+    for (const event of r.audit.ofType('upload.refused'))
+      expect(event).toMatchObject({ declaredBytes: null, actualBytes: null });
+
+    expect(r.audit.ofType('upload.refused')).toHaveLength(3);
+
     expect(
       await r.uploads.receive(r.document, { ...base, contentLength: String(PDF.length + 1) }),
-    ).toEqual({
+    ).toStrictEqual({
       ok: false,
       reason: 'length',
     });
+
+    expect(sizes(r)).toEqual({ declaredBytes: PDF.length, actualBytes: PDF.length + 1 });
+  });
+
+  it("reports the guard's own count, whatever error the store surfaced", async () => {
+    const surfaced = [
+      new Error('body is 9999 bytes, expected 1'),
+      new UploadsUnavailableError('object_store', 'socket hang up after 9999 bytes'),
+    ];
+
+    for (const error of surfaced) {
+      const { r, grant } = await proxiedGrant(PDF.length);
+
+      r.store.putStream = async (_key, stream) => {
+        await stream.toArray().catch(() => undefined);
+
+        throw error;
+      };
+
+      const result = await r.uploads.receive(r.document, {
+        grant,
+        contentType: 'application/octet-stream',
+        contentLength: PDF.length,
+        body: bodyOf(new Uint8Array(PDF.length + 7)),
+      });
+
+      expect(result).toStrictEqual({ ok: false, reason: 'length' });
+      expect(sizes(r)).toEqual({ declaredBytes: PDF.length, actualBytes: PDF.length + 7 });
+    }
+  });
+
+  it('reports no count when the store failed over a body that was fine', async () => {
+    const { r, grant } = await proxiedGrant(PDF.length);
+
+    r.store.putStream = async (_key, stream) => {
+      await stream.toArray();
+
+      throw new UploadsUsageError('key is not storable');
+    };
+
+    await r.uploads.receive(r.document, {
+      grant,
+      contentType: 'application/octet-stream',
+      contentLength: PDF.length,
+      body: bodyOf(PDF),
+    });
+
+    expect(sizes(r)).toEqual({ declaredBytes: PDF.length, actualBytes: null });
   });
 
   it('accepts a body of exactly the declared length', async () => {

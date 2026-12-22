@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PresignedUpload } from '../../src';
-import { avatarIntent, PNG, presignedUpload, rig, stagingKeys } from '../support';
+import { avatarIntent, PNG, presignedUpload, rig, sizes, stagingKeys } from '../support';
 
 describe('U2 commit-refuses-size-mismatch', () => {
   it('refuses at commit when the staged object is not the declared size, and deletes it', async () => {
@@ -30,9 +30,31 @@ describe('U2 commit-refuses-size-mismatch', () => {
 
     expect(
       await r.uploads.commit(r.avatar, { grant: intent.grant, principalId: 'user-1' }),
-    ).toEqual({ ok: false, reason: 'size' });
+    ).toStrictEqual({ ok: false, reason: 'size' });
 
     expect(r.store.keys()).toEqual([]);
+    expect(sizes(r)).toEqual({ declaredBytes: PNG.length, actualBytes: PNG.length + 1000 });
+  });
+
+  it('refuses a sealed copy that is not the declared size, and reports its size', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+    const copy = r.store.copy.bind(r.store);
+
+    r.store.copy = async (from, to, options) => {
+      const copied = await copy(from, to, options);
+
+      r.store.write(to, new Uint8Array(PNG.length + 3), 'image/png');
+
+      return copied;
+    };
+
+    expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toStrictEqual({
+      ok: false,
+      reason: 'size',
+    });
+
+    expect(sizes(r)).toEqual({ declaredBytes: PNG.length, actualBytes: PNG.length + 3 });
   });
 
   it('the store refuses a body longer than the signed length (store-refuses-oversize-put)', async () => {
@@ -79,6 +101,7 @@ describe('U2 commit-refuses-size-mismatch', () => {
     ).toEqual({ ok: false, reason: 'size' });
 
     expect(r.grants.size).toBe(0);
+    expect(r.audit.ofType('intent.refused')[0]?.declaredBytes).toBe(5 * 1024 * 1024 + 1);
   });
 
   it('a correctly sized upload commits', async () => {
