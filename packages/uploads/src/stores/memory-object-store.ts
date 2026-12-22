@@ -5,8 +5,9 @@
  * so the conformance suite has a reference that passes it. It simulates both
  * presign binds (a POST policy and a signed PUT) through `send`, enforcing
  * the same conditions a real store would: exact length, type, MD5, write once
- * and expiry. Header and form field names match in any casing, as HTTP and S3
- * match them: a test that tampers with `content-type` must reach the
+ * and expiry. Header and form field names match in any casing, as HTTP does for
+ * headers and as S3 documents for POST form fields ("The post parameters are
+ * case insensitive"): a test that tampers with `content-type` must reach the
  * `Content-Type` it was told to send, or the hostile upload is never made and
  * the test passes (or fails) for the wrong reason. Download URLs are signed over
  * every query parameter, as an S3 presigned GET is, and `serveDownload` answers
@@ -48,10 +49,9 @@ interface PendingUpload {
 export interface PresignedSend {
   readonly body: Uint8Array;
   /**
-   * Override what the client claims (a hostile client sends other values than it was told to).
-   * For a PUT, `headers`: names in any casing, an empty value leaves the header out. For a POST,
-   * `fields`: names in any casing, an empty value is sent empty. Of two casings of one name the
-   * last wins.
+   * Override what the client claims (a hostile client sends other values than it was told to):
+   * `headers` for a PUT, `fields` for a POST. Names match in any casing, and an empty value leaves
+   * the name out. Of two casings of one name the last non-empty value wins.
    */
   readonly headers?: Readonly<Record<string, string>>;
   readonly fields?: Readonly<Record<string, string>>;
@@ -76,13 +76,12 @@ interface SignedDownload {
 }
 
 /**
- * What the client was told to send with its overrides on top, keyed by lowercase name. With
- * `emptyDrops` (headers, not form fields) an empty override leaves the name out.
+ * What the client was told to send with its overrides on top, keyed by lowercase name. An empty
+ * override leaves the name out.
  */
 function overlay(
   told: Readonly<Record<string, string>>,
   overrides: Readonly<Record<string, string>>,
-  emptyDrops: boolean,
 ): Map<string, string> {
   const sent = new Map(Object.entries(told).map(([name, value]) => [name.toLowerCase(), value]));
 
@@ -92,7 +91,7 @@ function overlay(
 
   for (const [name] of given) sent.delete(name);
 
-  for (const [name, value] of given) if (value !== '' || !emptyDrops) sent.set(name, value);
+  for (const [name, value] of given) if (value !== '') sent.set(name, value);
 
   return sent;
 }
@@ -276,7 +275,7 @@ export class MemoryObjectStore implements ObjectStore {
     const body = sent.body;
 
     if (upload.kind === 'post') {
-      const fields = overlay(upload.fields, sent.fields ?? {}, false);
+      const fields = overlay(upload.fields, sent.fields ?? {});
 
       if (fields.get('key') !== request.key || fields.get('content-type') !== request.contentType)
         return Promise.resolve({ status: 403 });
@@ -287,12 +286,13 @@ export class MemoryObjectStore implements ObjectStore {
       return Promise.resolve({ status: 204 });
     }
 
-    const headers = overlay(upload.headers, sent.headers ?? {}, true);
+    const headers = overlay(upload.headers, sent.headers ?? {});
 
-    // A browser always sends the length of its body, unless it sends it chunked.
-    const length =
-      headers.get('content-length') ??
-      (headers.has('transfer-encoding') ? undefined : String(body.length));
+    // A browser always sends the length of its body. Chunked transfer carries none,
+    // and as in HTTP it wins over any Content-Length the client also names.
+    const length = headers.has('transfer-encoding')
+      ? undefined
+      : (headers.get('content-length') ?? String(body.length));
 
     if (headers.get('content-type') !== request.contentType)
       return Promise.resolve({ status: 403 });
