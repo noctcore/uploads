@@ -86,7 +86,7 @@ The binds and capabilities of each profile are in [Object stores](../../build/st
 | Option | Required | Default | Notes |
 | --- | --- | --- | --- |
 | `redisGrantStore(redis)` | yes | | an `ioredis` client the app owns and closes; Redis 6.2 or later |
-| `prefix` | no | `'uploads:grant:'` | give each app its own when several share one Redis and use `runClaim` |
+| `prefix` | no | `'uploads:grant:'` | with `runClaim`, give each bucket its own when several share one Redis (two apps, two environments, or two `createUploads` in one app) |
 
 ## NestJS (`@noctcore/uploads-nestjs`)
 
