@@ -111,6 +111,27 @@ describe('run claim on sweepStaged', () => {
     ]);
   });
 
+  it('replicas that pass a stored position share it, and null starts over', async () => {
+    const { store, clock, first, second, lists } = await replicas();
+
+    for (let i = 1; i <= 5; i += 1) store.write(`stage/avatar/a/${i}`, PNG);
+
+    const start = { limit: 2, startAfter: null, runClaim };
+    const { resumeAfter } = await first.uploads.sweepStaged(start);
+
+    clock.advance(runClaim.ttl);
+    await second.uploads.sweepStaged({ ...start, startAfter: resumeAfter });
+    clock.advance(runClaim.ttl);
+    // The second instance now has a position of its own, which null must override.
+    await second.uploads.sweepStaged(start);
+
+    expect(lists.map(({ startAfter }) => startAfter)).toEqual([
+      undefined,
+      'stage/avatar/a/2',
+      undefined,
+    ]);
+  });
+
   it('a run that throws keeps its claim: the tick is lost, the next one runs', async () => {
     const { store, clock, first, second } = await replicas();
     const { list } = store;
@@ -179,6 +200,23 @@ describe('run claim on reconcile', () => {
     await second.uploads.reconcile(second.avatar, options);
 
     expect(lists.at(-1)?.startAfter).toBe(keys[0]);
+  });
+
+  it('replicas that pass a stored position share it, and null starts over', async () => {
+    const { store, clock, first, second, lists } = await replicas(1);
+    const keys = [1, 2, 3].map((i) => `avatars/a/0b8f9a52-5f3c-4a52-9a83-4d1b8c8e1f0${i}.png`);
+    const start = { claimIndex: countingIndex(), armed: false, startAfter: null, runClaim };
+
+    for (const key of keys) store.write(key, PNG, 'image/png');
+
+    const { resumeAfter } = await first.uploads.reconcile(first.avatar, start);
+
+    clock.advance(runClaim.ttl);
+    await second.uploads.reconcile(second.avatar, { ...start, startAfter: resumeAfter });
+    clock.advance(runClaim.ttl);
+    await second.uploads.reconcile(second.avatar, start);
+
+    expect(lists.map(({ startAfter }) => startAfter)).toEqual([undefined, keys[0], undefined]);
   });
 
   it('each policy and the staged sweep have their own claim', async () => {
