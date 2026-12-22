@@ -159,7 +159,7 @@ upload. It is the same code CI runs against RustFS (`packages/uploads-s3/scripts
      is read, so `stageExpiration` is `present`.
    - `purgeScope` on R2 uses the unversioned delete only (the `r2` profile never calls
      GetBucketVersioning or ListObjectVersions), so the Object Read & Write token is enough. This
-     path changed after the 2026-12-02 run: re-run the probe before the next release.
+     path changed after the 2026-12-02 run and passed the re-run of 2026-12-03, before 0.3.0.
    - GetBucketPolicyStatus, GetPublicAccessBlock and GetBucketPolicy answer 501 with either token,
      so `publicAccess` is always `unreadable` on R2 and production boot needs
      `bucketAccess: 'private-asserted'`.
