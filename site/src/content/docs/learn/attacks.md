@@ -105,9 +105,11 @@ Test: [U06-idor-foreign-key](https://github.com/noctcore/uploads/blob/main/packa
 take, and short-lived: 120 seconds for the proxied shape, the policy's TTL (at most 15 minutes)
 for the presigned one. A grant put back after a commit that sealed nothing (`missing`, or an
 outage) is put back only by the caller whose take won, with its original expiry, and never after
-an acceptance; the retry runs every check again, so it still attaches at most once.
+an acceptance; the retry runs every check again, so it still attaches at most once. A sweep's run
+claim sits in the same store under the hash of a name that is never a valid grant, so no client can
+spend one.
 
-Test: [U07-grant-replay](https://github.com/noctcore/uploads/blob/main/packages/uploads/tests/attacks/U07-grant-replay.test.ts). Stopped in: [`uploads.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/uploads.ts), [`grant-token.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/grant-token.ts), [`ports/grant-store.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/ports/grant-store.ts).
+Test: [U07-grant-replay](https://github.com/noctcore/uploads/blob/main/packages/uploads/tests/attacks/U07-grant-replay.test.ts). Stopped in: [`uploads.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/uploads.ts), [`grant-token.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/grant-token.ts), [`ports/grant-store.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/ports/grant-store.ts), [`run-claim.ts`](https://github.com/noctcore/uploads/blob/main/packages/uploads/src/run-claim.ts).
 
 ## U8
 

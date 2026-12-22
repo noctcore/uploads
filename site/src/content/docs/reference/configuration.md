@@ -57,6 +57,7 @@ Sizes and durations: `kib`, `mib`, `seconds`, `minutes`, `hours` from `@noctcore
 | `downloadUrl`, `openDownload` | `disposition` | `'attachment'` on an inline policy; `'inline'` on an attachment policy is refused |
 | `downloadUrl` | `ttl` | at most the policy's `downloadTtl` |
 | `sweepStaged` | `limit`, `startAfter` | keys per run (default 1000); where to start (default: where the last run stopped) |
+| `sweepStaged`, `reconcile` | `runClaim: { ttl }` | off by default; for a plain cron on several replicas: one replica runs, the others return `skipped: true`. `ttl` is a positive whole number of ms, see [Sweeps](../../build/sweeps/#a-plain-cron-on-several-replicas) |
 | `reconcile` | `claimIndex`, `armed`, `startAfter` | required; nothing is deleted until `armed: true`; where to start (default: where the last run for the policy stopped) |
 
 ## clamd (`@noctcore/uploads/clamd`)
@@ -85,7 +86,7 @@ The binds and capabilities of each profile are in [Object stores](../../build/st
 | Option | Required | Default | Notes |
 | --- | --- | --- | --- |
 | `redisGrantStore(redis)` | yes | | an `ioredis` client the app owns and closes; Redis 6.2 or later |
-| `prefix` | no | `'uploads:grant:'` | |
+| `prefix` | no | `'uploads:grant:'` | give each app its own when several share one Redis and use `runClaim` |
 
 ## NestJS (`@noctcore/uploads-nestjs`)
 

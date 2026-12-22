@@ -191,6 +191,10 @@ await grants.verify(); // optional: refuse an old Redis at boot instead of at th
   call, or at `verify()`; CI runs the grant store conformance on Redis 7.4 and 6.2.
 - Keys are `<prefix><sha256 of the grant>`; the store never sees the grant secret, only the hash
   and the serialized record the core hands it.
+- A sweep called with [`runClaim`](../sweeps/#a-plain-cron-on-several-replicas) adds one key per
+  sweep under the same prefix. It holds only the name of the run, no client can spend it as a grant,
+  and it stays until its ttl. Several apps on one Redis each need their own `prefix`, or they share
+  these claims.
 - Any Redis error throws; `take` answers null only when Redis says the grant does not exist.
 - The app owns the client and closes it. Use `noeviction` (or a Redis that holds nothing else
   evictable): an evicted grant is a refused upload, never an accepted one.

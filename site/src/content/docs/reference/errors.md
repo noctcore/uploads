@@ -28,7 +28,8 @@ not one of the package's own errors becomes an `UploadsUnavailableError` with th
 | `downloadUrl`, `openDownload` | none (`openDownload` answers null when the object is gone) | the store failed | raw or foreign key, `inline` on an attachment policy, bad `ttl` |
 | `stat` | none (null when the object is gone) | the store failed | raw or foreign key |
 | `delete` | none (false when the object was already gone) | the store failed | raw or foreign key |
-| `purgeScope`, `sweepStaged`, `reconcile` | none | the store failed | unregistered policy, bad scope |
+| `purgeScope` | none | the store failed | unregistered policy, bad scope |
+| `sweepStaged`, `reconcile` | none (`skipped: true` when another replica holds the `runClaim`) | listing the store failed (a failed delete is only counted); with `runClaim`, also the grant store, and then the sweep did not run | unregistered policy, bad `runClaim.ttl` |
 | `parseKey` | none (null for anything that is not an exact key of the policy) | never | unregistered policy |
 
 A body that fails or has the wrong length on `receive` is the client's fault and stays a `length`
