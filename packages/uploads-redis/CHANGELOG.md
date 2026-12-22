@@ -1,5 +1,9 @@
 # @noctcore/uploads-redis
 
+## 0.4.0
+
+No changes of its own: every `@noctcore/uploads*` package is released together. See the [0.4.0 release notes](https://github.com/noctcore/uploads/releases/tag/v0.4.0).
+
 ## 0.3.0
 
 No changes of its own: every `@noctcore/uploads*` package is released together. See the [0.3.0 release notes](https://github.com/noctcore/uploads/releases/tag/v0.3.0).

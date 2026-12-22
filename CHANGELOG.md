@@ -7,6 +7,66 @@ Every `@noctcore/uploads*` package shares one version, so one section covers all
 > [!WARNING]
 > Early 0.x releases are not meant for production apps yet.
 
+## 0.4.0 (2026-12-22)
+
+### Behaviour changes and actions needed
+
+- `@noctcore/uploads-s3`: The docs and the README no longer say that the `aws` profile is proved by the store probe: it has not been run against real S3 yet. ([#51](https://github.com/noctcore/uploads/pull/51), [docs](https://noctcore.github.io/uploads/build/stores/))
+
+  **Action needed:** if you use the `aws` profile, run the store probe against a test bucket of your own before you rely on it.
+
+  <details><summary>Details</summary>
+
+  No code changed. The same two binds pass the conformance suite on RustFS in CI, R2 has passed the probe, and the probe runs on AWS before 1.0.
+
+  </details>
+
+- `@noctcore/uploads`: The memory store matches header and form field names in any casing, and refuses a signed PUT whose `If-None-Match` was changed or left out, as a real store does. ([#45](https://github.com/noctcore/uploads/pull/45), [docs](https://noctcore.github.io/uploads/build/stores/))
+
+  **Behaviour change:** a test that sends a tampered header or form field under another casing, changes `If-None-Match`, or adds `Transfer-Encoding`, got 200 or 204 and is now refused. An override with an empty value now leaves that name out. So an empty `Content-Length` under the name as `presign` spells it, refused before, is accepted when the body has the signed length, because the client then sends the real length. Of two casings of one name the last non-empty value now counts, so a wrong value under the name as `presign` spells it, followed by the right one in another casing, refused before, is accepted. No running app is affected: production refuses the memory store.
+
+  <details><summary>Details</summary>
+
+  Header names returned by `presign` are unchanged.
+
+  </details>
+
+- `@noctcore/uploads`: The `upload.refused` audit event now carries `declaredBytes` and `actualBytes`, and `intent.refused` carries `declaredBytes`, so a near miss can be told from abuse without reading the detail. ([#46](https://github.com/noctcore/uploads/pull/46), [docs](https://noctcore.github.io/uploads/reference/errors/))
+
+  **Behaviour change:** your audit hook receives the new fields on these two events. Both are always present and null when unknown. What `intent`, `commit` and `receive` return to the caller is unchanged. `commit` now also throws `UploadsUsageError` for a `principalId` that is not a non-empty string of at most 256 characters.
+
+  **Action needed:** a test or fake that builds one of these events by hand must add the new fields. An audit sink with a fixed set of columns needs room for them.
+
+  <details><summary>Details</summary>
+
+  `actualBytes` is a lower bound for a proxied body that ran too long, because reading stops at the first chunk past the declared size. The `declaredBytes` of `intent.refused` is what the caller passed (unchecked on a `size` refusal), and null when it is not a finite number. The docs also say now that a grant presented by another principal is spent: its staged object is deleted and the owner starts over with a new intent.
+
+  The `UploadsUsageError` for a malformed `principalId` is thrown before the grant is taken, so the grant stays unspent. Before this, a `null` principal from untyped code skipped the comparison and the upload was accepted, and any other malformed value spent the grant.
+
+  </details>
+
+- `@noctcore/uploads`: Add the `runClaim` option to `sweepStaged` and `reconcile`, so a plain cron that fires on every replica runs each tick on one of them. ([#47](https://github.com/noctcore/uploads/pull/47), [docs](https://noctcore.github.io/uploads/build/sweeps/))
+
+  **Behaviour change:** both results carry a new `skipped` field, false unless `runClaim` is passed and the run was already claimed within its ttl, by another replica or an earlier run of this one. Code that builds a `StagedSweepResult` or `ReconcileResult` itself, or compares a whole result, needs the field.
+
+  **Action needed:** nothing, unless you want the claim: pass `runClaim: { ttl: minutes(30) }` for an hourly cron, and give each bucket its own `redisGrantStore` prefix when several share one Redis (two apps, two environments, or two `createUploads` in one app).
+
+  <details><summary>Details</summary>
+
+  The claim uses the grant store's existing `create`, so no adapter changes. It saves list calls and is not a lock. It is held until its ttl, also when the run ends early or throws, so an outage inside a claimed run has `retryable: false`. A grant store that cannot answer throws `UploadsUnavailableError` instead of running unclaimed.
+
+  </details>
+
+### New
+
+- `@noctcore/uploads`: Add `@noctcore/uploads/browser` with `md5Base64(file)`, the base64 MD5 that a `signed-put` store (R2, RustFS) needs at intent and that WebCrypto cannot compute. ([#48](https://github.com/noctcore/uploads/pull/48), [docs](https://noctcore.github.io/uploads/build/getting-started/))
+
+  <details><summary>Details</summary>
+
+  The helper reads the file as a stream, so a large file is never held in memory, and the entry imports nothing, so it adds no Node code to a browser bundle. Hashing runs on the calling thread; move it into a Web Worker for large files.
+
+  </details>
+
 ## 0.3.0 (2026-12-03)
 
 ### Behaviour changes and actions needed

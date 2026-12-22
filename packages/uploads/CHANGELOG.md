@@ -1,5 +1,31 @@
 # @noctcore/uploads
 
+## 0.4.0
+
+Release notes for every `@noctcore/uploads*` package in 0.4.0, with the full text of each entry: [v0.4.0](https://github.com/noctcore/uploads/releases/tag/v0.4.0).
+
+### Minor Changes
+
+- Add `@noctcore/uploads/browser` with `md5Base64(file)`, the base64 MD5 that a `signed-put` store (R2, RustFS) needs at intent and that WebCrypto cannot compute. ([#48](https://github.com/noctcore/uploads/pull/48), [docs](https://noctcore.github.io/uploads/build/getting-started/))
+
+- The `upload.refused` audit event now carries `declaredBytes` and `actualBytes`, and `intent.refused` carries `declaredBytes`, so a near miss can be told from abuse without reading the detail. ([#46](https://github.com/noctcore/uploads/pull/46), [docs](https://noctcore.github.io/uploads/reference/errors/))
+
+  **Behaviour change:** your audit hook receives the new fields on these two events. Both are always present and null when unknown. What `intent`, `commit` and `receive` return to the caller is unchanged. `commit` now also throws `UploadsUsageError` for a `principalId` that is not a non-empty string of at most 256 characters.
+
+  **Action needed:** a test or fake that builds one of these events by hand must add the new fields. An audit sink with a fixed set of columns needs room for them.
+
+- Add the `runClaim` option to `sweepStaged` and `reconcile`, so a plain cron that fires on every replica runs each tick on one of them. ([#47](https://github.com/noctcore/uploads/pull/47), [docs](https://noctcore.github.io/uploads/build/sweeps/))
+
+  **Behaviour change:** both results carry a new `skipped` field, false unless `runClaim` is passed and the run was already claimed within its ttl, by another replica or an earlier run of this one. Code that builds a `StagedSweepResult` or `ReconcileResult` itself, or compares a whole result, needs the field.
+
+  **Action needed:** nothing, unless you want the claim: pass `runClaim: { ttl: minutes(30) }` for an hourly cron, and give each bucket its own `redisGrantStore` prefix when several share one Redis (two apps, two environments, or two `createUploads` in one app).
+
+### Patch Changes
+
+- The memory store matches header and form field names in any casing, and refuses a signed PUT whose `If-None-Match` was changed or left out, as a real store does. ([#45](https://github.com/noctcore/uploads/pull/45), [docs](https://noctcore.github.io/uploads/build/stores/))
+
+  **Behaviour change:** a test that sends a tampered header or form field under another casing, changes `If-None-Match`, or adds `Transfer-Encoding`, got 200 or 204 and is now refused. An override with an empty value now leaves that name out. So an empty `Content-Length` under the name as `presign` spells it, refused before, is accepted when the body has the signed length, because the client then sends the real length. Of two casings of one name the last non-empty value now counts, so a wrong value under the name as `presign` spells it, followed by the right one in another casing, refused before, is accepted. No running app is affected: production refuses the memory store.
+
 ## 0.3.0
 
 Release notes for every `@noctcore/uploads*` package in 0.3.0, with the full text of each entry: [v0.3.0](https://github.com/noctcore/uploads/releases/tag/v0.3.0).
