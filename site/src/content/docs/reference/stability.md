@@ -46,15 +46,16 @@ is removed no earlier than the next. During 0.x a removal may follow in the very
 
 ## Release candidates
 
-1.0 is not published until a real consumer has run the packages in production for one release
-cycle. The steps:
+1.0 is not published until a real consumer has run the packages in a deployed app. That has happened:
+an app has them in its beta since December 2026, on production builds with RustFS as the store. It
+does not cover R2 or AWS, which rest on the probes in step 3. The steps:
 
 1. The remaining 1.0 issues ship as 0.x minors.
 2. A release candidate, `1.0.0-rc.N`, is published on the `rc` dist-tag for about four weeks.
    `latest` stays on 0.x meanwhile. Install it with `npm i @noctcore/uploads@rc`.
 3. The R2 and AWS store probes are run again against the candidate.
 4. A problem found during the soak is fixed in a new candidate (`rc.N+1`) on the same tag.
-5. 1.0 follows when the consumer has run the candidate in production for a release cycle.
+5. 1.0 follows when the soak of the last candidate ends.
 
 ## Support matrix
 
