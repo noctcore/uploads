@@ -1,5 +1,15 @@
 # @noctcore/uploads-s3
 
+## 0.4.0
+
+Release notes for every `@noctcore/uploads*` package in 0.4.0, with the full text of each entry: [v0.4.0](https://github.com/noctcore/uploads/releases/tag/v0.4.0).
+
+### Patch Changes
+
+- The docs and the README no longer say that the `aws` profile is proved by the store probe: it has not been run against real S3 yet. ([#51](https://github.com/noctcore/uploads/pull/51), [docs](https://noctcore.github.io/uploads/build/stores/))
+
+  **Action needed:** if you use the `aws` profile, run the store probe against a test bucket of your own before you rely on it.
+
 ## 0.3.0
 
 Release notes for every `@noctcore/uploads*` package in 0.3.0, with the full text of each entry: [v0.3.0](https://github.com/noctcore/uploads/releases/tag/v0.3.0).
