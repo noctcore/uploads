@@ -8,6 +8,10 @@
 //   the head saw, the copy uses CopySourceIfMatch, and the sniff and scan run
 //   again on the sealed copy, pinned to its own ETag.
 // Learn: The attack table, U4 (/uploads/learn/attacks/#u4)
+import { Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
+import { setImmediate } from 'node:timers/promises';
+
 import { describe, expect, it } from 'vitest';
 
 import type { MemoryObjectStore } from '../../src';
@@ -60,6 +64,7 @@ describe('U4 bytes-swapped-mid-commit-answer-changed', () => {
       reason: 'changed',
     });
 
+    expect(sizes(r)).toEqual({ declaredBytes: PNG.length, actualBytes: PNG.length });
     expect(r.store.keys()).toEqual([]);
   });
 
@@ -128,41 +133,73 @@ describe('U4 bytes-swapped-mid-commit-answer-changed', () => {
   });
 
   it("answers 'changed' with the object size on every other check that cannot be trusted", async () => {
-    const spoils: ((r: Rig) => void)[] = [
-      // A staged object the store gives no ETag for cannot be pinned.
-      (r) => {
-        const head = r.store.head.bind(r.store);
+    // Each spoil names the check it must reach: several of them would
+    // otherwise be caught by a later one with the same reason.
+    const spoils: [detail: string, spoil: (r: Rig) => void][] = [
+      [
+        'staged object has no etag to pin',
+        (r) => {
+          const head = r.store.head.bind(r.store);
 
-        r.store.head = async (key) => {
-          const found = await head(key);
+          r.store.head = async (key) => {
+            const found = await head(key);
 
-          return found === null ? null : { ...found, etag: null };
-        };
-      },
-      // The sealed copy is gone before its head.
-      (r) => {
-        const head = r.store.head.bind(r.store);
+            return found === null ? null : { ...found, etag: null };
+          };
+        },
+      ],
+      [
+        'sealed copy missing or without an etag',
+        (r) => {
+          const head = r.store.head.bind(r.store);
 
-        r.store.head = async (key) => (key.startsWith('avatars/') ? null : head(key));
-      },
-      // The sealed copy moves before its sniff.
-      (r) => {
-        const readRange = r.store.readRange.bind(r.store);
+          r.store.head = async (key) => (key.startsWith('avatars/') ? null : head(key));
+        },
+      ],
+      [
+        'sealed copy moved before the sniff',
+        (r) => {
+          const readRange = r.store.readRange.bind(r.store);
 
-        r.store.readRange = async (key, length, etag) =>
-          key.startsWith('avatars/') ? 'changed' : readRange(key, length, etag);
-      },
-      // A scanner that answers clean without reading the whole copy.
-      (r) => {
-        r.scanner.scan = async (source) => {
-          source.destroy();
+          r.store.readRange = async (key, length, etag) =>
+            key.startsWith('avatars/') ? 'changed' : readRange(key, length, etag);
+        },
+      ],
+      [
+        'sealed copy moved before the scan',
+        (r) => {
+          r.store.open = async () => 'changed';
+        },
+      ],
+      [
+        'sealed copy length moved during the scan',
+        (r) => {
+          // One byte more than the head saw, under a scanner that still says clean.
+          r.store.open = async () => Readable.from([Buffer.from(PNG), Buffer.from([0])]);
 
-          return { kind: 'clean' };
-        };
-      },
+          r.scanner.scan = async (source) => {
+            await finished(source.resume()).catch(() => undefined);
+            // A turn later: the seal hears of the mismatch from the pipeline's
+            // callback, which runs after the stream's own error.
+            await setImmediate();
+
+            return { kind: 'clean' };
+          };
+        },
+      ],
+      [
+        'scanner did not read the whole copy',
+        (r) => {
+          r.scanner.scan = async (source) => {
+            source.destroy();
+
+            return { kind: 'clean' };
+          };
+        },
+      ],
     ];
 
-    for (const spoil of spoils) {
+    for (const [detail, spoil] of spoils) {
       const r = await rig();
       const grant = await presignedUpload(r, PNG);
 
@@ -173,6 +210,7 @@ describe('U4 bytes-swapped-mid-commit-answer-changed', () => {
         reason: 'changed',
       });
 
+      expect(r.audit.ofType('upload.refused').at(-1)?.detail).toBe(detail);
       expect(sizes(r)).toEqual({ declaredBytes: PNG.length, actualBytes: PNG.length });
       expect(r.store.keys()).toEqual([]);
     }

@@ -129,6 +129,14 @@ describe('U6 foreign-key-refused-on-attach-and-delete', () => {
     );
   });
 
+  it('accepts a principal of exactly 256 characters, the longest one allowed', async () => {
+    const r = await rig();
+    const principalId = 'u'.repeat(256);
+    const grant = await presignedUpload(r, PNG, { principalId });
+
+    expect(await r.uploads.commit(r.avatar, { grant, principalId })).toMatchObject({ ok: true });
+  });
+
   it('throws for a commit that names no principal, and leaves the grant unspent', async () => {
     const r = await rig();
     const grant = await presignedUpload(r, PNG);
