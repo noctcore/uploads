@@ -124,7 +124,13 @@ export type IntentResult =
 
 export interface CommitInput {
   readonly grant: string;
-  /** The authorized caller committing; must be the principal the grant was minted for. */
+  /**
+   * The authorized caller committing; must be the principal the grant was
+   * minted for. The grant is taken before the two are compared, so a grant
+   * presented by another principal is spent and its staged object deleted:
+   * the owner's own later commit gets `expired`, and they ask for a new intent
+   * and upload again. That cancels a grant that reached someone else.
+   */
   readonly principalId: string;
 }
 

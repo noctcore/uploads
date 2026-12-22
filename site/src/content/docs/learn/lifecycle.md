@@ -32,6 +32,11 @@ presigned grant stays usable until it expires, so the staged bytes can change mi
 sealed copy cannot. The staged object lives until the verdict: it is deleted on an acceptance and
 on any refusal, which also deletes the sealed key and returns a typed reason.
 
+The grant is taken before it is compared with the caller. A grant presented by another principal is
+therefore spent and its staged object deleted: the owner gets `expired` and asks for a new intent.
+The proxied shape has no caller to compare, so there the grant itself is the credential. The other
+mismatches are in [Errors and refusals](../../reference/errors/#a-grant-that-does-not-fit-the-call).
+
 Two cases put the grant back with its remaining TTL, because nothing was sealed: `missing` (the
 client committed before its upload finished) and an outage (a store, Redis, fence or scanner
 failure throws `UploadsUnavailableError`; the sealed copy is deleted and the staged object kept for
