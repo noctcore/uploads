@@ -130,6 +130,9 @@ export interface CommitInput {
    * presented by another principal is spent and its staged object deleted:
    * the owner's own later commit gets `expired`, and they ask for a new intent
    * and upload again. That cancels a grant that reached someone else.
+   *
+   * Anything but a non-empty string of at most 256 characters throws
+   * `UploadsUsageError` before the grant is taken.
    */
   readonly principalId: string;
 }
@@ -255,6 +258,16 @@ const OWNED_KEY_USES = {
 
 const MD5_BASE64 = /^[A-Za-z0-9+/]{22}==$/u;
 const MAX_PRINCIPAL = 256;
+
+/**
+ * The caller the app names, checked at runtime too: `null` is how `spend` is
+ * told there is nobody to compare, so it must never arrive from outside.
+ */
+function assertPrincipal(principalId: unknown): void {
+  if (typeof principalId !== 'string' || principalId === '' || principalId.length > MAX_PRINCIPAL) {
+    throw new UploadsUsageError('principalId must be a non-empty string of at most 256 characters');
+  }
+}
 
 /** Response headers for a proxied download: the pinned type, the disposition, no sniffing, no script. */
 function downloadHeaders(
@@ -552,15 +565,7 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
       registered(policy);
       assertScope(input.scope);
 
-      if (
-        typeof input.principalId !== 'string' ||
-        input.principalId === '' ||
-        input.principalId.length > MAX_PRINCIPAL
-      ) {
-        throw new UploadsUsageError(
-          'principalId must be a non-empty string of at most 256 characters',
-        );
-      }
+      assertPrincipal(input.principalId);
 
       const onlyShape = policy.shapes.length === 1 ? policy.shapes[0] : undefined;
       const shape = input.shape ?? onlyShape;
@@ -641,6 +646,8 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
 
     async commit(policy, input) {
       registered(policy);
+      // Before the grant is taken: a caller bug leaves it unspent.
+      assertPrincipal(input.principalId);
 
       const spent = await spend(policy, input.grant, 'presigned', input.principalId);
 

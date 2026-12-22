@@ -23,7 +23,7 @@ not one of the package's own errors becomes an `UploadsUnavailableError` with th
 | Call | Returns a refusal | Throws `UploadsUnavailableError` | Throws `UploadsUsageError` |
 | --- | --- | --- | --- |
 | `intent` | `size`, `type`, `md5` | the fence, the store (`presign`) or the grant store failed; no grant exists | unregistered policy, bad scope or principal, ambiguous shape |
-| `commit` | `expired`, `missing`, `size`, `type`, `signature`, `changed`, `infected` | the grant store, the fence, the store or the scanner failed | unregistered policy |
+| `commit` | `expired`, `missing`, `size`, `type`, `signature`, `changed`, `infected` | the grant store, the fence, the store or the scanner failed | unregistered policy, bad principal (the grant stays unspent) |
 | `receive` | the `commit` reasons, plus `media_type` and `length` | as `commit`; also the store failing while the body is written | unregistered policy |
 | `downloadUrl`, `openDownload` | none (`openDownload` answers null when the object is gone) | the store failed | raw or foreign key, `inline` on an attachment policy, bad `ttl` |
 | `stat` | none (null when the object is gone) | the store failed | raw or foreign key |
@@ -111,6 +111,9 @@ store has already dropped is only unknown: there is no record, so nothing is del
 other shape is spent too: a proxied grant given to `commit` has nothing staged, and a presigned
 grant given to `receive` leaves its staged object for the bucket's expiration rule or
 `sweepStaged`, because `receive` deletes nothing for a grant it refuses.
+
+A `principalId` that is not a non-empty string of at most 256 characters is a bug in your code, not
+a mismatch: `commit` throws `UploadsUsageError` before it takes the grant.
 
 `receive` is given no principal, so it compares none: on the proxied route the grant itself is the
 credential. The policy, the shape, the expiry and the session epoch of the principal the grant was

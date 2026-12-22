@@ -12,7 +12,7 @@
 // Learn: The attack table, U6 (/uploads/learn/attacks/#u6)
 import { describe, expect, it } from 'vitest';
 
-import type { OwnedKey } from '../../src';
+import { UploadsUsageError, type OwnedKey } from '../../src';
 import { bodyOf, PNG, presignedUpload, rig, stagingKeys } from '../support';
 
 describe('U6 foreign-key-refused-on-attach-and-delete', () => {
@@ -86,6 +86,22 @@ describe('U6 foreign-key-refused-on-attach-and-delete', () => {
     expect(await r.uploads.commit(r.avatar, { grant: fresh, principalId: 'user-1' })).toMatchObject(
       { ok: true },
     );
+  });
+
+  it('throws for a commit that names no principal, and leaves the grant unspent', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+
+    // What a route that forgot its 401 passes, whatever the types say.
+    for (const principalId of [null, undefined, '', 42, 'u'.repeat(257)]) {
+      await expect(
+        r.uploads.commit(r.avatar, { grant, principalId: principalId as string }),
+      ).rejects.toThrow(UploadsUsageError);
+    }
+
+    expect(r.grants.size).toBe(1);
+    expect(stagingKeys(r)).toHaveLength(1);
+    expect((await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).ok).toBe(true);
   });
 
   it('spends a presigned grant sent to receive, and leaves its staged object to the sweeps', async () => {
