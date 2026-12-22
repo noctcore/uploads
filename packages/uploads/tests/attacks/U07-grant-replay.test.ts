@@ -202,12 +202,22 @@ describe('U7 run-claim-is-not-a-grant', () => {
     const r = await rig();
     const names = [STAGED_RUN, reconcileRun(r.avatar), reconcileRun(r.document)].map(runClaimName);
     const claimIndex = { claimed: () => Promise.resolve(new Set<string>()) };
+    const stored: string[] = [];
+    const create = r.grants.create.bind(r.grants);
+
+    r.grants.create = (id, record, ttl) => {
+      stored.push(id);
+
+      return create(id, record, ttl);
+    };
 
     await r.uploads.sweepStaged({ runClaim });
 
     for (const policy of [r.avatar, r.document])
       await r.uploads.reconcile(policy, { claimIndex, armed: false, runClaim });
 
+    // Ties the names below to the claims: under any other id a client could still reach one.
+    expect(stored).toEqual(names.map(grantId));
     expect(r.grants.size).toBe(3);
 
     // The name, its stored id, and the id in the alphabet and length of a grant.
