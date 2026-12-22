@@ -44,6 +44,10 @@ const result = await uploads.commit(avatar, { grant: intent.grant, principalId: 
   checks THAT copy, so bytes swapped through a still-valid presigned URL never reach a final key.
 - **Sniff and scan**: a 64-byte signature table (no decoding, no dependency) and a fail-closed
   scanner port with a clamd INSTREAM client at `@noctcore/uploads/clamd`.
+- **In the browser**: a `signed-put` store needs the file's base64 MD5 at intent, and WebCrypto has
+  none. `md5Base64(file)` from `@noctcore/uploads/browser` reads the file as a stream and imports
+  nothing else; [Getting started](https://noctcore.github.io/uploads/build/getting-started/) shows
+  the whole upload.
 - **Keys**: built only by the package; `uploads.parseKey(policy, key)?.ownedBy(scope)` is the only
   way to accept one back, and the only key `downloadUrl`, `openDownload`, `stat` and `delete` take. The owned-key
   mark lives in the module instance, so load the package once: if one part of an app `import`s it

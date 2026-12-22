@@ -72,6 +72,7 @@ numbers below are from the run of 2026-12-03.
 | AWS SDK v3 (`uploads-s3`) | `client-s3`, `s3-presigned-post`, `s3-request-presigner` `>=3.729.0 <4` | Floor leg 3.729.0; latest leg 3.1181.0; integration on the lockfile's 3.1179.0 |
 | ioredis (`uploads-redis`) | `>=5.4.0 <7` | Floor leg 5.4.0; latest leg 6.1.0 (so 6 is tested through unit tests only); integration on the lockfile's 5.11.1 |
 | Redis (grant store) | 6.2 or later | Integration on 6.2 and 7.4, on Linux |
+| Browsers (`@noctcore/uploads/browser`) | `Blob.stream()` and `btoa`, in a page or a Worker | Unit tests run it on Node; it is not run in a real browser |
 | ClamAV (`@noctcore/uploads/clamd`) | clamd 0.103 or later, 1.x | 1.5; 0.103 rests on the documented defaults in [Scanning](../../build/scanning/) |
 | Object stores | AWS S3, Cloudflare R2, RustFS | RustFS in CI; AWS and R2 by the owner-run [store probe](../../build/stores/#proving-a-store-the-store-probe); s3rver is a smoke test only |
 

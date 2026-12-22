@@ -54,7 +54,7 @@ No multipart parsing, no image processing, no fetch-by-URL import.
 
 | Package | What it is | Peers |
 | --- | --- | --- |
-| [`@noctcore/uploads`](packages/uploads) | The core: policies, keys, grants, sniffing, sealing, sweeps, boot refusals, memory and local-disk stores (development only), the clamd scanner (`/clamd`) and the conformance suites (`/testing`). No runtime dependencies. | none |
+| [`@noctcore/uploads`](packages/uploads) | The core: policies, keys, grants, sniffing, sealing, sweeps, boot refusals, memory and local-disk stores (development only), the clamd scanner (`/clamd`), the browser's MD5 helper (`/browser`) and the conformance suites (`/testing`). No runtime dependencies. | none |
 | [`@noctcore/uploads-s3`](packages/uploads-s3) | The S3 store with `aws`, `r2` and `rustfs` profiles (and `s3rver` for local development), each declaring the presigned bind the store enforces. | the AWS SDK v3 S3 packages |
 | [`@noctcore/uploads-redis`](packages/uploads-redis) | The Redis grant store: written once, spent with one `GETDEL`. | `ioredis` |
 | [`@noctcore/uploads-nestjs`](packages/uploads-nestjs) | The NestJS module, the proxied upload route (CSRF left on) and the sweeps on `@noctcore/jobs` (`/sweeps`). | `@nestjs/common`, `@nestjs/core`, optionally `@noctcore/jobs` |
@@ -91,7 +91,8 @@ const uploads = await createUploads({
 // In an authorized handler: the app decides who and which scope.
 const intent = await uploads.intent(avatar, { principalId: user.id, scope: user.id, size, type, md5 });
 if (!intent.ok) return refuse(intent.reason); // 'size' | 'type' | 'md5'
-// The browser uploads with intent.upload, then:
+// The browser computes md5 with md5Base64 from '@noctcore/uploads/browser', uploads with
+// intent.upload, then:
 const result = await uploads.commit(avatar, { grant: intent.grant, principalId: user.id });
 // { ok: true, key, size, type, sha256 } or { ok: false, reason }
 ```

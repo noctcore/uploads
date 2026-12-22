@@ -11,7 +11,7 @@ version. To see it run end to end, start
 
 | Package | What it is | Peers |
 | --- | --- | --- |
-| `@noctcore/uploads` | The core: policies, keys, grants, sniffing, sealing, sweeps, boot refusals, the clamd scanner (`@noctcore/uploads/clamd`) and the conformance suites (`@noctcore/uploads/testing`). Memory and local-disk stores for tests and development; production refuses them, and the local-disk store does not defend against another process writing to its root ([threat model](../../learn/threat-model/)). | none |
+| `@noctcore/uploads` | The core: policies, keys, grants, sniffing, sealing, sweeps, boot refusals, the clamd scanner (`@noctcore/uploads/clamd`), the browser's MD5 helper (`@noctcore/uploads/browser`) and the conformance suites (`@noctcore/uploads/testing`). Memory and local-disk stores for tests and development; production refuses them, and the local-disk store does not defend against another process writing to its root ([threat model](../../learn/threat-model/)). | none |
 | `@noctcore/uploads-s3` | The S3 store with the `aws`, `r2` and `rustfs` profiles, and `s3rver` for local development: see [Object stores](../stores/). | `@aws-sdk/client-s3`, `@aws-sdk/s3-presigned-post`, `@aws-sdk/s3-request-presigner` |
 | `@noctcore/uploads-redis` | The Redis grant store: single-use grants written once and spent with one `GETDEL`. | `ioredis` |
 | `@noctcore/uploads-nestjs` | The NestJS module, the proxied upload route and the sweeps on `@noctcore/jobs`: see [NestJS](../nestjs/). | `@nestjs/common`, `@nestjs/core`, optionally `@noctcore/jobs` |
@@ -89,13 +89,46 @@ const intent = await uploads.intent(avatar, {
 });
 if (!intent.ok) return refuse(intent.reason); // 'size' | 'type' | 'md5'
 
-// Hand intent.grant and intent.upload to the browser. It uploads with
-// intent.upload: a POST with fields, or a PUT with headers it must send as given.
+// Hand intent.grant and intent.upload to the browser, which sends the file (below).
 
 const result = await uploads.commit(avatar, { grant, principalId: user.id });
 if (!result.ok) return refuse(result.reason); // 'size', 'type', 'signature', 'infected', ...
 await db.user.update({ where: { id: user.id }, data: { avatarKey: result.key } });
 ```
+
+The browser's side is the MD5, your two API calls and one request to the store. `md5Base64` reads
+the file as a stream and imports nothing else from the package:
+
+```ts
+import { md5Base64 } from '@noctcore/uploads/browser';
+
+const md5 = await md5Base64(file); // a File from an <input type="file">
+
+// Your API calls uploads.intent with these and answers with intent.grant and intent.upload.
+const { grant, upload } = await api.avatarIntent({ size: file.size, type: file.type, md5 });
+
+let response: Response;
+
+if (upload.kind === 'put') {
+  // signed-put: the file is the body, with the headers as given.
+  response = await fetch(upload.url, { method: 'PUT', headers: upload.headers, body: file });
+} else {
+  // post-policy: a form POST, every field first and the file last.
+  const form = new FormData();
+  for (const [name, value] of Object.entries(upload.fields)) form.append(name, value);
+  form.append('file', file);
+  response = await fetch(upload.url, { method: 'POST', body: form });
+}
+
+if (!response.ok) throw new Error(`upload failed: ${response.status}`);
+
+await api.avatarCommit({ grant }); // your API calls uploads.commit
+```
+
+`upload.headers` lists `Content-Length`, which a page may not set: `fetch` leaves it out and sends
+the real length of the body, which is the signed one when the file is the one you declared. The
+bucket also needs a CORS rule for your origin: see
+[Sending from a browser](../stores/#sending-from-a-browser).
 
 A refusal is a verdict on the upload. A store, Redis, fence or scanner that is down throws
 `UploadsUnavailableError` instead: answer 503, and when its `retryable` is true the client can

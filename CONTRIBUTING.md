@@ -11,7 +11,8 @@
 ## Layout
 
 ```
-packages/uploads            core: policies, keys, grants, sniffing, sealing, sweeps, stores, clamd
+packages/uploads            core: policies, keys, grants, sniffing, sealing, sweeps, stores, clamd,
+                            and the browser MD5 helper (src/browser, no Node imports)
 packages/uploads-s3         S3 adapter (aws, r2, rustfs and s3rver profiles), the store probe
 packages/uploads-redis      Redis grant store
 packages/uploads-nestjs     NestJS module, the proxied upload route, sweeps on @noctcore/jobs
