@@ -96,13 +96,15 @@ if (!result.ok) return refuse(result.reason); // 'size', 'type', 'signature', 'i
 await db.user.update({ where: { id: user.id }, data: { avatarKey: result.key } });
 ```
 
-The browser's side is the MD5, your two API calls and one request to the store. `md5Base64` reads
-the file as a stream and imports nothing else from the package:
+The browser's side is your two API calls and one request to the store, and on a `signed-put` store
+the MD5 first. A `post-policy` store (the default on `aws`, as above) checks no MD5: leave out the
+`md5Base64` call and the `md5` argument there. `md5Base64` reads the file as a stream and imports
+nothing else from the package:
 
 ```ts
 import { md5Base64 } from '@noctcore/uploads/browser';
 
-const md5 = await md5Base64(file); // a File from an <input type="file">
+const md5 = await md5Base64(file); // signed-put only; file is from an <input type="file">
 
 // Your API calls uploads.intent with these and answers with intent.grant and intent.upload.
 const { grant, upload } = await api.avatarIntent({ size: file.size, type: file.type, md5 });

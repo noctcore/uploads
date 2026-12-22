@@ -79,8 +79,10 @@ await fetch(upload.url, { method: 'PUT', headers: upload.headers, body: file });
 
 A `post-policy` upload (`upload.kind === 'post'`) is a form POST instead, with `upload.fields` first
 and the file last; [Getting started](../getting-started/#3-presigned-intent-upload-commit) shows
-both. The MD5 binds the upload to the bytes declared at intent (the store computes it again over
-what arrives); it is not a way to identify or trust a file.
+both. On a `signed-put` store the MD5 binds the upload to the bytes declared at intent: the store
+computes it again over what arrives. A `post-policy` upload pins the size, key and type, not the
+MD5, so nothing checks it there and you can leave it out. Neither way is the MD5 a way to identify
+or trust a file.
 
 The file is read in chunks, so its size does not decide the memory used. The hashing itself runs on
 the thread that calls it, and takes noticeable time for a large file: on a page, post the `File` to
