@@ -51,15 +51,45 @@ size and type. Each profile uses the strongest bind its store enforces:
   `content-type` unsigned by default and would move `x-amz-*` headers into the query, where a client
   may drop them; the store names all four as signed headers, so a request that changes or leaves out
   any of them is refused by the store, and `if-none-match: *` makes the URL write once. The client
-  must send the four headers with exactly the values in the intent's `upload.headers`. The casing of
-  a header name does not matter, as everywhere in HTTP. To read one in a test, do not rely on the
-  casing: `new Headers(upload.headers).get('content-md5')`.
+  must send the four headers with exactly the values in the intent's `upload.headers` (a browser sets
+  `content-length` itself, see [below](#sending-from-a-browser)). The casing of a header name does
+  not matter, as everywhere in HTTP. To read one in a test, do not rely on the casing:
+  `new Headers(upload.headers).get('content-md5')`.
 
 Pick the other bind where the store has both: `s3Store({ ..., presign: 'signed-put' })`. A bind the
 store does not have (a POST policy on R2) throws at construction.
 
 There is no MinIO profile: its community image is no longer published and nothing here runs
 against it. MinIO speaks the AWS path; if you use it, run the store probe against it first.
+
+## Sending from a browser
+
+A `signed-put` intent needs the base64 MD5 of the file, and WebCrypto has no MD5.
+`@noctcore/uploads/browser` has it:
+
+```ts
+import { md5Base64 } from '@noctcore/uploads/browser';
+
+const md5 = await md5Base64(file);
+const { grant, upload } = await api.avatarIntent({ size: file.size, type: file.type, md5 });
+
+// signed-put (upload.kind === 'put'); fetch sets Content-Length itself.
+await fetch(upload.url, { method: 'PUT', headers: upload.headers, body: file });
+```
+
+A `post-policy` upload (`upload.kind === 'post'`) is a form POST instead, with `upload.fields` first
+and the file last; [Getting started](../getting-started/#3-presigned-intent-upload-commit) shows
+both. The MD5 binds the upload to the bytes declared at intent (the store computes it again over
+what arrives); it is not a way to identify or trust a file.
+
+The file is read in chunks, so its size does not decide the memory used. The hashing itself runs on
+the thread that calls it, and takes noticeable time for a large file: on a page, post the `File` to
+a Web Worker and call `md5Base64` there.
+
+The bucket is another origin, so it needs a CORS rule that allows your origin. A PUT with
+`Content-MD5` and `If-None-Match` is preflighted: for `signed-put` the rule must also allow the
+`PUT` method and the `Content-Type`, `Content-MD5` and `If-None-Match` request headers. For
+`post-policy` it must allow `POST`.
 
 ## Capabilities
 
