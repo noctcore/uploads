@@ -55,6 +55,37 @@ describe('signed PUT header names', () => {
     ).toBe(403);
   });
 
+  it('sends chunked when only transfer-encoding is added, whatever Content-Length says', async () => {
+    expect(await send('signed-put', { headers: { 'transfer-encoding': 'chunked' } })).toBe(403);
+  });
+
+  it.each(['"0123"', ''])(
+    'refuses an overwrite with if-none-match "%s" before it looks for the object',
+    async (value) => {
+      const store = memoryObjectStore({ presign: 'signed-put' });
+
+      const request = {
+        key: 'stage/a',
+        size: body.length,
+        contentType: 'image/png',
+        md5,
+        expiresInSeconds: 60,
+      };
+
+      expect((await store.send(await store.presign(request), { body })).status).toBe(200);
+
+      const first = await store.head(request.key);
+      const again = await store.presign(request);
+
+      expect((await store.send(again, { body })).status).toBe(412);
+
+      const tampered = await store.send(again, { body, headers: { 'if-none-match': value } });
+
+      expect(tampered.status).toBe(403);
+      expect(await store.head(request.key)).toStrictEqual(first);
+    },
+  );
+
   it('takes the last of two casings of one name, skipping an empty one', async () => {
     const both = (first: string, second: string) =>
       send('signed-put', { headers: { 'content-type': first, 'CONTENT-TYPE': second } });
@@ -72,6 +103,12 @@ describe('POST field names', () => {
     ['content-type', ''],
   ])('a field named %s with "%s" replaces the signed one', async (name, value) => {
     expect(await send('post-policy', { fields: { [name]: value } })).toBe(403);
+  });
+
+  it('skips an empty value beside another casing of the name', async () => {
+    const fields = { 'content-type': 'image/png', 'CONTENT-TYPE': '' };
+
+    expect(await send('post-policy', { fields })).toBe(204);
   });
 
   it('accepts the signed value under another casing', async () => {
