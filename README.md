@@ -91,8 +91,8 @@ const uploads = await createUploads({
 // In an authorized handler: the app decides who and which scope.
 const intent = await uploads.intent(avatar, { principalId: user.id, scope: user.id, size, type, md5 });
 if (!intent.ok) return refuse(intent.reason); // 'size' | 'type' | 'md5'
-// The browser computes md5 with md5Base64 from '@noctcore/uploads/browser', uploads with
-// intent.upload, then:
+// On a signed-put store the browser computes md5 with md5Base64 from '@noctcore/uploads/browser'
+// (post-policy needs none). It uploads with intent.upload, then:
 const result = await uploads.commit(avatar, { grant: intent.grant, principalId: user.id });
 // { ok: true, key, size, type, sha256 } or { ok: false, reason }
 ```
