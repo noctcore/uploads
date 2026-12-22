@@ -80,7 +80,10 @@ describe('md5Base64', () => {
         at += piece.length;
       }
 
-      await expect(md5Base64(streaming(chunked(chunks))), `run ${run}`).resolves.toBe(expected);
+      const stream = chunked(chunks);
+
+      await expect(md5Base64(streaming(stream)), `run ${run}`).resolves.toBe(expected);
+      expect(stream.locked, `run ${run}`).toBe(false);
     }
   });
 
