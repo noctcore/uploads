@@ -133,6 +133,8 @@ upload. It is the same code CI runs against RustFS (`packages/uploads-s3/scripts
    - a chunked request (no `content-length`) either is refused or stores exactly the signed bytes,
      and a chunked body that is longer, shorter or other bytes is refused, with nothing written;
    - a different `Content-Type`, or none, is refused;
+   - the signed headers are accepted with their names in lowercase, and each tampered header is
+     refused under both casings;
    - a body whose MD5 is not the signed `content-md5`, or a request without it, is refused;
    - a second PUT to the same URL (`if-none-match: *`), and a PUT without `if-none-match`, are
      refused;
