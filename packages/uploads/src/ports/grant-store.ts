@@ -6,8 +6,11 @@
  * a grant stored under its own secret (a dump of the keyspace is a list of
  * live credentials), and a grant that never expires.
  *
- * The package hands the store an id that is already `sha256(secret)` and a
- * record that is already serialized; the store keeps both opaque.
+ * The package hands the store an id that is already a sha256 in hex (of the
+ * grant secret) and a record that is already serialized; the store keeps both
+ * opaque. A sweep called with `runClaim` also stores one short-lived run claim
+ * per sweep through `create`, under the sha256 of a reserved name no grant can
+ * have. The core never takes it back: it lives until its ttl.
  */
 export interface GrantStore {
   /**

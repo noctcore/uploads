@@ -31,6 +31,12 @@ export interface SweepDeps {
 }
 
 export interface StagedSweepResult {
+  /**
+   * True when another replica held the run claim: this call listed nothing,
+   * every count is 0 and `resumeAfter` is null, so do not save that position.
+   * Always false without `runClaim`.
+   */
+  readonly skipped: boolean;
   readonly listed: number;
   readonly deleted: number;
   /** Younger than the longest grant TTL plus 1 h, or without a date. */
@@ -40,6 +46,19 @@ export interface StagedSweepResult {
   readonly truncated: boolean;
   /** The last key this run looked at when it stopped early, else null: where the next run starts. */
   readonly resumeAfter: string | null;
+}
+
+/** The answer of a staged sweep another replica had claimed. */
+export function skippedStagedSweep(): StagedSweepResult {
+  return {
+    skipped: true,
+    listed: 0,
+    deleted: 0,
+    kept: 0,
+    failed: 0,
+    truncated: false,
+    resumeAfter: null,
+  };
 }
 
 /** Most keys asked of the store per list call. */
@@ -102,6 +121,7 @@ export async function sweepStaged(
   }
 
   return {
+    skipped: false,
     listed,
     deleted,
     kept,
@@ -131,6 +151,12 @@ export interface ReconcileSettings {
 }
 
 export interface ReconcileResult {
+  /**
+   * True when another replica held the policy's run claim: this call listed
+   * nothing, every count is 0 and `resumeAfter` is null, so do not save that
+   * position. Always false without `runClaim`.
+   */
+  readonly skipped: boolean;
   readonly listed: number;
   /** True when the run stopped at `scanCap` with more of the prefix after it. */
   readonly truncated: boolean;
@@ -152,6 +178,26 @@ export interface ReconcileResult {
   readonly capped: number;
   readonly failed: number;
   readonly armed: boolean;
+}
+
+/** The answer of a reconcile another replica had claimed. */
+export function skippedReconcile(armed: boolean): ReconcileResult {
+  return {
+    skipped: true,
+    listed: 0,
+    truncated: false,
+    resumeAfter: null,
+    foreign: 0,
+    young: 0,
+    undated: 0,
+    preRestore: 0,
+    claimed: 0,
+    orphans: 0,
+    deleted: 0,
+    capped: 0,
+    failed: 0,
+    armed,
+  };
 }
 
 /**
@@ -224,6 +270,7 @@ export async function reconcile(
   }
 
   return {
+    skipped: false,
     listed: listing.objects.length,
     truncated: listing.truncated,
     resumeAfter: listing.truncated ? (listing.objects.at(-1)?.key ?? null) : null,

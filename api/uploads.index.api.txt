@@ -303,12 +303,15 @@ ReconcileResult [interface]
     readonly orphans: number
     readonly preRestore: number
     readonly resumeAfter: string | null
+    readonly skipped: boolean
     readonly truncated: boolean
     readonly undated: number
     readonly young: number
 Refused [interface]<Reason extends string = CommitRefusal>
     readonly ok: false
     readonly reason: Reason
+RunClaim [interface]
+    readonly ttl: number
 Scanner [interface]
     readonly streamMaxBytes: number
     scan(source: Readable, options: ScanOptions): Promise<ScanVerdict>
@@ -329,6 +332,7 @@ StagedSweepResult [interface]
     readonly kept: number
     readonly listed: number
     readonly resumeAfter: string | null
+    readonly skipped: boolean
     readonly truncated: boolean
 StoreCapabilities [interface]
     readonly conditionalCopy: boolean
@@ -358,9 +362,9 @@ Uploads [interface]
     purgeScope(policy: Policy, scope: string): Promise<number>
     readonly policies: readonly Policy[]
     receive(policy: Policy, input: ReceiveInput): Promise<ReceiveResult>
-    reconcile(policy: Policy, options: { readonly claimIndex: ClaimIndex; readonly armed: boolean; readonly startAfter?: string | null; }): Promise<ReconcileResult>
+    reconcile(policy: Policy, options: { readonly claimIndex: ClaimIndex; readonly armed: boolean; readonly startAfter?: string | null; readonly runClaim?: RunClaim; }): Promise<ReconcileResult>
     stat(policy: Policy, key: OwnedKey): Promise<UploadStat | null>
-    sweepStaged(options?: { readonly limit?: number; readonly startAfter?: string | null; }): Promise<StagedSweepResult>
+    sweepStaged(options?: { readonly limit?: number; readonly startAfter?: string | null; readonly runClaim?: RunClaim; }): Promise<StagedSweepResult>
 UploadsConfig [interface]
     readonly audit?: AuditHook
     readonly bucketAccess?: 'checked' | 'private-asserted'

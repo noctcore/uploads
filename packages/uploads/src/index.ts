@@ -24,6 +24,7 @@ export type {
 export type { Accepted, CommitRefusal, CommitResult, Refused } from './seal';
 export type { Environment, OrphanOptions } from './boot';
 export type { ReconcileResult, StagedSweepResult } from './sweeps';
+export type { RunClaim } from './run-claim';
 
 export {
   definePolicy,

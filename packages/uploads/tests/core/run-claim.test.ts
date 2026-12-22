@@ -1,0 +1,248 @@
+// The optional run claim: of the replicas whose cron fires together one runs
+// the sweep, the others say `skipped` and call nothing. Two instances on one
+// grant store, one bucket and one clock stand in for two replicas.
+import { describe, expect, it } from 'vitest';
+
+import { hours, memoryGrantStore, minutes, UploadsUsageError, type ClaimIndex } from '../../src';
+import { PNG, rig } from '../support';
+
+const runClaim = { ttl: minutes(30) };
+
+const EMPTY = {
+  listed: 0,
+  deleted: 0,
+  failed: 0,
+  truncated: false,
+  resumeAfter: null,
+};
+
+const RECONCILE_EMPTY = {
+  ...EMPTY,
+  foreign: 0,
+  young: 0,
+  undated: 0,
+  preRestore: 0,
+  claimed: 0,
+  orphans: 0,
+  capped: 0,
+};
+
+function countingIndex(): ClaimIndex & { calls: number } {
+  return {
+    calls: 0,
+    claimed() {
+      this.calls += 1;
+
+      return Promise.resolve(new Set<string>());
+    },
+  };
+}
+
+/** Two instances (a policy object belongs to one instance's rig) on shared ports, with every list call recorded. */
+async function replicas(scanCap?: number) {
+  const a = await rig();
+  const shared = { store: a.store, grants: a.grants, clock: a.clock };
+  const orphans = scanCap === undefined ? {} : { orphans: { scanCap } };
+  const first = await rig({ config: { ...shared, ...orphans } });
+  const second = await rig({ config: { ...shared, ...orphans } });
+  const lists: { prefix: string; startAfter: string | undefined }[] = [];
+  const list = a.store.list.bind(a.store);
+
+  a.store.list = (prefix, limit, startAfter) => {
+    lists.push({ prefix, startAfter });
+
+    return list(prefix, limit, startAfter);
+  };
+
+  return { store: a.store, grants: a.grants, clock: a.clock, first, second, lists };
+}
+
+describe('run claim on sweepStaged', () => {
+  it('one replica runs the tick, the other skips it without a list call', async () => {
+    const { store, first, second, lists } = await replicas();
+
+    store.write('stage/avatar/a/1', PNG);
+
+    const results = await Promise.all([
+      first.uploads.sweepStaged({ runClaim }),
+      second.uploads.sweepStaged({ runClaim }),
+    ]);
+
+    expect(results).toEqual([
+      { ...EMPTY, skipped: false, listed: 1, kept: 1 },
+      { ...EMPTY, skipped: true, kept: 0 },
+    ]);
+
+    expect(lists).toHaveLength(1);
+  });
+
+  it('holds the claim after the run and frees it with its ttl', async () => {
+    const { clock, first, second } = await replicas();
+
+    const tick = async () => [
+      (await first.uploads.sweepStaged({ runClaim })).skipped,
+      (await second.uploads.sweepStaged({ runClaim })).skipped,
+    ];
+
+    expect(await tick()).toEqual([false, true]);
+    clock.advance(runClaim.ttl - 1);
+    expect(await tick()).toEqual([true, true]);
+    clock.advance(1);
+    expect(await tick()).toEqual([false, true]);
+  });
+
+  it('a skipped call keeps the position of its own instance', async () => {
+    const { store, clock, first, second, lists } = await replicas();
+
+    for (let i = 1; i <= 4; i += 1) store.write(`stage/avatar/a/${i}`, PNG);
+
+    await second.uploads.sweepStaged({ limit: 2, runClaim });
+    clock.advance(runClaim.ttl);
+    await first.uploads.sweepStaged({ limit: 1, runClaim });
+    expect((await second.uploads.sweepStaged({ limit: 2, runClaim })).skipped).toBe(true);
+    clock.advance(runClaim.ttl);
+    await second.uploads.sweepStaged({ limit: 2, runClaim });
+
+    expect(lists.map(({ startAfter }) => startAfter)).toEqual([
+      undefined,
+      undefined,
+      'stage/avatar/a/2',
+    ]);
+  });
+
+  it('a run that throws keeps its claim: the tick is lost, the next one runs', async () => {
+    const { store, clock, first, second } = await replicas();
+    const { list } = store;
+
+    store.list = () => Promise.reject(new Error('store down'));
+
+    await expect(first.uploads.sweepStaged({ runClaim })).rejects.toMatchObject({
+      source: 'object_store',
+    });
+
+    store.list = list;
+    expect((await second.uploads.sweepStaged({ runClaim })).skipped).toBe(true);
+    clock.advance(runClaim.ttl);
+    expect((await second.uploads.sweepStaged({ runClaim })).skipped).toBe(false);
+  });
+});
+
+describe('run claim on reconcile', () => {
+  it('one replica runs, the other asks neither the store nor the claim index and keeps its position', async () => {
+    const { store, clock, first, second, lists } = await replicas(1);
+    const keys = [1, 2, 3].map((i) => `avatars/a/0b8f9a52-5f3c-4a52-9a83-4d1b8c8e1f0${i}.png`);
+    const index = countingIndex();
+    const options = { claimIndex: index, armed: false, runClaim };
+
+    for (const key of keys) store.write(key, PNG, 'image/png');
+
+    clock.advance(hours(25));
+
+    await second.uploads.reconcile(second.avatar, options);
+    clock.advance(runClaim.ttl);
+
+    expect(await first.uploads.reconcile(first.avatar, options)).toMatchObject({
+      skipped: false,
+      listed: 1,
+      orphans: 1,
+    });
+
+    expect(await second.uploads.reconcile(second.avatar, { ...options, armed: true })).toEqual({
+      ...RECONCILE_EMPTY,
+      skipped: true,
+      armed: true,
+    });
+
+    expect([lists.length, index.calls]).toEqual([2, 2]);
+    clock.advance(runClaim.ttl);
+    await second.uploads.reconcile(second.avatar, options);
+
+    expect(lists.at(-1)?.startAfter).toBe(keys[0]);
+  });
+
+  it('each policy and the staged sweep have their own claim', async () => {
+    const { first } = await replicas();
+    const options = { claimIndex: countingIndex(), armed: false, runClaim };
+
+    const runs = [
+      await first.uploads.sweepStaged({ runClaim }),
+      await first.uploads.reconcile(first.avatar, options),
+      await first.uploads.reconcile(first.document, options),
+      await first.uploads.reconcile(first.avatar, options),
+    ];
+
+    expect(runs.map(({ skipped }) => skipped)).toEqual([false, false, false, true]);
+  });
+});
+
+describe('run claim and the grant store', () => {
+  it('without the option neither sweep calls the grant store, and both say skipped: false', async () => {
+    const grants = memoryGrantStore();
+    const calls: string[] = [];
+
+    grants.create = (id) => {
+      calls.push(id);
+
+      return Promise.resolve(false);
+    };
+
+    const r = await rig({ config: { grants } });
+
+    expect((await r.uploads.sweepStaged()).skipped).toBe(false);
+
+    expect(
+      (await r.uploads.reconcile(r.avatar, { claimIndex: countingIndex(), armed: false })).skipped,
+    ).toBe(false);
+
+    expect(calls).toEqual([]);
+  });
+
+  it('an outage of the grant store throws and the sweep does not run unclaimed', async () => {
+    const { grants, first, lists } = await replicas();
+    const outage = { name: 'UploadsUnavailableError', source: 'grant_store', retryable: true };
+
+    grants.create = () => Promise.reject(new Error('read ECONNRESET'));
+
+    await expect(first.uploads.sweepStaged({ runClaim })).rejects.toMatchObject(outage);
+
+    await expect(
+      first.uploads.reconcile(first.avatar, {
+        claimIndex: countingIndex(),
+        armed: true,
+        runClaim,
+      }),
+    ).rejects.toMatchObject(outage);
+
+    expect(lists).toEqual([]);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '60000', undefined])(
+    'refuses the ttl %s before any call',
+    async (ttl) => {
+      const { grants, first, lists } = await replicas();
+      const bad = { ttl } as { ttl: number };
+
+      await expect(first.uploads.sweepStaged({ runClaim: bad })).rejects.toThrow(UploadsUsageError);
+
+      await expect(
+        first.uploads.reconcile(first.avatar, {
+          claimIndex: countingIndex(),
+          armed: false,
+          runClaim: bad,
+        }),
+      ).rejects.toThrow(/runClaim\.ttl must be a positive whole number of ms/u);
+
+      expect([grants.size, lists.length]).toEqual([0, 0]);
+    },
+  );
+
+  it('refuses a null claim instead of running unclaimed', async () => {
+    const { first, lists } = await replicas();
+
+    await expect(
+      first.uploads.sweepStaged({ runClaim: null as unknown as { ttl: number } }),
+    ).rejects.toThrow(UploadsUsageError);
+
+    expect(lists).toEqual([]);
+  });
+});

@@ -50,7 +50,8 @@ const result = await uploads.commit(avatar, { grant: intent.grant, principalId: 
   (ESM build) and another `require`s it (CJS build), a key made by one copy is refused by the
   other. That fails closed (a download throws), never open.
 - **Sweeps**: `sweepStaged()` and `reconcile()` as plain functions for any scheduler, with an age
-  floor, report-only until armed.
+  floor, report-only until armed. With `runClaim: { ttl }` a plain cron on several replicas runs each
+  tick once.
 - **Refuses to start** on a configuration that cannot keep these promises: see
   [the lifecycle page](https://noctcore.github.io/uploads/learn/lifecycle/) and
   [the attack table](https://noctcore.github.io/uploads/learn/attacks/).
