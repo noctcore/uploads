@@ -61,12 +61,12 @@ export type UploadsEvent =
       readonly declaredBytes: number | null;
       /**
        * What the store or the request showed, in bytes: the staged or sealed
-       * object's size on a commit's refusals, a valid `Content-Length` that
-       * differs from the declared size, or what was counted of a body that was
-       * too long, too short or broke off. A body that is too long is cut off at
-       * the first chunk past the declared size, so then this is a lower bound,
-       * not the size of what was being sent. Null when nothing was measured.
-       * Never shown to the client.
+       * object's size when `commit` or `receive` refuses it after the upload, a
+       * valid `Content-Length` that differs from the declared size, or what was
+       * counted of a body that was too long, too short or broke off. A body
+       * that is too long is cut off at the first chunk past the declared size,
+       * so then this is a lower bound, not the size of what was being sent.
+       * Null when nothing was measured. Never shown to the client.
        */
       readonly actualBytes: number | null;
     }
