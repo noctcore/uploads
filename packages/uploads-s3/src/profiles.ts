@@ -9,8 +9,9 @@
  * back instead of the app finding out in production.
  *
  * - `aws`: Amazon S3. POST policy by default (`content-length-range` pinned to
- *   the exact size); a signed PUT works too. Both binds pass on RustFS; neither
- *   has been run against real S3 yet (the store probe does it before 1.0).
+ *   the exact size); a signed PUT is the other bind. The `rustfs` profile
+ *   passes both in CI; this profile has not been run against real S3 yet (the
+ *   store probe does it before 1.0).
  * - `r2`: Cloudflare R2. No POST uploads, so the signed PUT (content-length,
  *   content-type, content-md5 and if-none-match in the signature). The
  *   owner-run R2 probe in RELEASING.md proves R2 refuses each tampered header.

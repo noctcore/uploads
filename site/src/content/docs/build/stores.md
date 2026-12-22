@@ -38,7 +38,7 @@ size and type. Each profile uses the strongest bind its store enforces:
 
 | Profile | Store | Bind (default first) | Notes |
 | --- | --- | --- | --- |
-| `aws` | Amazon S3 | `post-policy`, `signed-put` | Not run against real S3 yet: both binds pass on RustFS in CI, and the store probe runs on AWS before 1.0. Run [the probe](#proving-a-store-the-store-probe) on your own bucket first. |
+| `aws` | Amazon S3 | `post-policy`, `signed-put` | Not run against real S3 yet. The `rustfs` profile passes the same two binds in CI, and the store probe runs on AWS before 1.0. Run [the probe](#proving-a-store-the-store-probe) on a test bucket of your own first. |
 | `r2` | Cloudflare R2 | `signed-put` | R2 has no POST uploads. Proved by the owner-run R2 probe before 0.1.0. |
 | `rustfs` | RustFS | `signed-put`, `post-policy` | Runs the conformance suite in CI through both binds. |
 | `s3rver` | s3rver | `post-policy` | Local development only, refused in production (below). |
@@ -196,7 +196,10 @@ unchecked bytes.
 - **RustFS with SSE-S3**: a copy gets a new ETag (an integration test proves it), so keep SSE off on
   the uploads bucket, or every commit is refused.
 - **AWS with SSE-KMS** (or SSE-C): the ETag is not the MD5 of the content and a copy gets a new one,
-  so the same refusal follows. SSE-S3, the AWS default, keeps the content ETag and works.
+  so the same refusal follows. With SSE-S3, the AWS default, the ETag of an upload and of its copy is
+  the MD5 of the content
+  ([AWS documentation](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Object.html)), so the seal
+  should pass. The store probe has not confirmed that on AWS yet.
 
 ## Proving a store: the store probe
 
