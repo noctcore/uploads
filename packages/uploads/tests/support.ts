@@ -149,6 +149,19 @@ export function owned(r: Rig, policy: Policy, key: string, scope?: string): Owne
   return result;
 }
 
+/**
+ * A grant store that keeps records long past their TTL (a Redis without expiry,
+ * a bug), so only the record's own `expiresAt` ends a grant.
+ */
+export function laxGrantStore(): ReturnType<typeof memoryGrantStore> {
+  const lax = memoryGrantStore();
+  const create = lax.create.bind(lax);
+
+  lax.create = (id, record) => create(id, record, 365 * 24 * 60 * 60_000);
+
+  return lax;
+}
+
 /** The staging key a grant points at, read from the store (tests only). */
 export function stagingKeys(r: Rig): string[] {
   return r.store.keys().filter((key) => key.startsWith('stage/'));

@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MemoryObjectStore } from '../../src';
-import { HTML, JPEG, PNG, presignedUpload, rig, stagingKeys } from '../support';
+import { HTML, JPEG, PNG, presignedUpload, rig, sizes, stagingKeys, type Rig } from '../support';
 
 /** Run `swap` right before the store serves the `n`th call of `method`. */
 function swapBefore(
@@ -41,6 +41,7 @@ describe('U4 bytes-swapped-mid-commit-answer-changed', () => {
       reason: 'changed',
     });
 
+    expect(sizes(r)).toEqual({ declaredBytes: PNG.length, actualBytes: PNG.length });
     expect(r.store.keys()).toEqual([]);
   });
 
@@ -84,6 +85,7 @@ describe('U4 bytes-swapped-mid-commit-answer-changed', () => {
       reason: 'changed',
     });
 
+    expect(sizes(r)).toEqual({ declaredBytes: PNG.length, actualBytes: PNG.length });
     expect(r.store.keys()).toEqual([]);
   });
 
@@ -121,7 +123,59 @@ describe('U4 bytes-swapped-mid-commit-answer-changed', () => {
       reason: 'changed',
     });
 
+    expect(sizes(r)).toEqual({ declaredBytes: PNG.length, actualBytes: PNG.length });
     expect(r.store.keys()).toEqual([]);
+  });
+
+  it("answers 'changed' with the object size on every other check that cannot be trusted", async () => {
+    const spoils: ((r: Rig) => void)[] = [
+      // A staged object the store gives no ETag for cannot be pinned.
+      (r) => {
+        const head = r.store.head.bind(r.store);
+
+        r.store.head = async (key) => {
+          const found = await head(key);
+
+          return found === null ? null : { ...found, etag: null };
+        };
+      },
+      // The sealed copy is gone before its head.
+      (r) => {
+        const head = r.store.head.bind(r.store);
+
+        r.store.head = async (key) => (key.startsWith('avatars/') ? null : head(key));
+      },
+      // The sealed copy moves before its sniff.
+      (r) => {
+        const readRange = r.store.readRange.bind(r.store);
+
+        r.store.readRange = async (key, length, etag) =>
+          key.startsWith('avatars/') ? 'changed' : readRange(key, length, etag);
+      },
+      // A scanner that answers clean without reading the whole copy.
+      (r) => {
+        r.scanner.scan = async (source) => {
+          source.destroy();
+
+          return { kind: 'clean' };
+        };
+      },
+    ];
+
+    for (const spoil of spoils) {
+      const r = await rig();
+      const grant = await presignedUpload(r, PNG);
+
+      spoil(r);
+
+      expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toEqual({
+        ok: false,
+        reason: 'changed',
+      });
+
+      expect(sizes(r)).toEqual({ declaredBytes: PNG.length, actualBytes: PNG.length });
+      expect(r.store.keys()).toEqual([]);
+    }
   });
 
   it("answers 'size' when the sealed copy has another size than the staged object", async () => {
