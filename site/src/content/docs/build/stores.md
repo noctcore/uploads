@@ -38,7 +38,7 @@ size and type. Each profile uses the strongest bind its store enforces:
 
 | Profile | Store | Bind (default first) | Notes |
 | --- | --- | --- | --- |
-| `aws` | Amazon S3 | `post-policy`, `signed-put` | Proved by the owner-run store probe; no AWS credentials in CI. |
+| `aws` | Amazon S3 | `post-policy`, `signed-put` | Not run against real S3 yet: both binds pass on RustFS in CI, and the store probe runs on AWS before 1.0. Run [the probe](#proving-a-store-the-store-probe) on your own bucket first. |
 | `r2` | Cloudflare R2 | `signed-put` | R2 has no POST uploads. Proved by the owner-run R2 probe before 0.1.0. |
 | `rustfs` | RustFS | `signed-put`, `post-policy` | Runs the conformance suite in CI through both binds. |
 | `s3rver` | s3rver | `post-policy` | Local development only, refused in production (below). |
@@ -200,11 +200,12 @@ unchecked bytes.
 
 ## Proving a store: the store probe
 
-CI runs the conformance suite on RustFS. For R2 and AWS, which CI cannot reach, the owner runs the
-same suite against a real bucket with `packages/uploads-s3/scripts/store-probe.ts`; the steps, and
-what to paste back, are in
-[RELEASING.md](https://github.com/noctcore/uploads/blob/main/RELEASING.md#the-r2-probe). It is
-also the way to check any other S3-compatible store before you rely on it.
+CI runs the conformance suite on RustFS. For R2, which CI cannot reach, the owner runs the same suite
+against a real bucket with `packages/uploads-s3/scripts/store-probe.ts`; the steps, and what to paste
+back, are in
+[RELEASING.md](https://github.com/noctcore/uploads/blob/main/RELEASING.md#the-r2-probe). The probe has
+not been run on AWS yet; that happens before 1.0. The probe is also the way to check any other
+S3-compatible store before you rely on it.
 
 ## The Redis grant store
 

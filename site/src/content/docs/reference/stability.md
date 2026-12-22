@@ -48,9 +48,9 @@ is removed no earlier than the next. During 0.x a removal may follow in the very
 
 1.0 is not published until a real consumer has run the packages in a deployed app. That has happened:
 since December 2026 an app's beta, with demo accounts, uses 0.3.0 for presigned image uploads, on
-production builds with RustFS as the store. It does not cover the rest:
+production builds with RustFS as the store. It does not cover everything:
 
-- R2 and AWS rest on the probes in step 3.
+- R2 has passed the store probe. AWS has not been probed yet. Step 3 runs the probe on both.
 - Proxied uploads, and every change made after 0.3.0, rest on CI and the candidate's soak.
 
 The steps:
@@ -80,7 +80,7 @@ numbers below are from the run of 2026-12-03.
 | Redis (grant store) | 6.2 or later | Integration on 6.2 and 7.4, on Linux |
 | Browsers (`@noctcore/uploads/browser`) | `Blob.stream()` and `btoa`, in a page or a Worker | Unit tests run it on Node; it is not run in a real browser |
 | ClamAV (`@noctcore/uploads/clamd`) | clamd 0.103 or later, 1.x | 1.5; 0.103 rests on the documented defaults in [Scanning](../../build/scanning/) |
-| Object stores | AWS S3, Cloudflare R2, RustFS | RustFS in CI; AWS and R2 by the owner-run [store probe](../../build/stores/#proving-a-store-the-store-probe); s3rver is a smoke test only |
+| Object stores | AWS S3, Cloudflare R2, RustFS | RustFS in CI; R2 by the owner-run [store probe](../../build/stores/#proving-a-store-the-store-probe) (last run 2026-12-03); AWS S3 not yet, the probe runs there before 1.0; s3rver is a smoke test only |
 
 Other stores that speak the AWS path (MinIO, for one) are not proved: run the store probe first.
 

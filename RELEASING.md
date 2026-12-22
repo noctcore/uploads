@@ -174,4 +174,6 @@ upload. It is the same code CI runs against RustFS (`packages/uploads-s3/scripts
    the probe already deletes what it wrote (`store-probe-<id>/`).
 
 The same probe runs against AWS S3 with `PROBE_PROFILE=aws`, `PROBE_REGION=<region>` and no
-`PROBE_ENDPOINT` (POST policy by default; `PROBE_PRESIGN=signed-put` for the other bind).
+`PROBE_ENDPOINT` (POST policy by default; `PROBE_PRESIGN=signed-put` for the other bind). It has not
+been run there yet. Run both binds against the 1.0 release candidate, and until they pass keep the
+docs saying that `aws` is not proved.
