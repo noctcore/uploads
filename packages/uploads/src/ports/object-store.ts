@@ -113,7 +113,7 @@ export type PresignedUpload =
   | {
       readonly kind: 'put';
       readonly url: string;
-      /** Headers the client must send exactly; they are part of the signature. */
+      /** Headers the client must send with exactly these values (names in any casing); they are signed. */
       readonly headers: Readonly<Record<string, string>>;
     };
 

@@ -107,7 +107,7 @@ ObjectStore [interface]
     putStream(key: string, body: Readable, options: PutOptions): Promise<{ readonly etag: string; }>
     readRange(key: string, length: number, ifMatch: string): Promise<Uint8Array | 'changed'>
     readonly capabilities: StoreCapabilities
-PresignedUpload [type] = { readonly kind: 'post'; readonly url: string; /** Form fields to send before the file field, in order. */ readonly fields: Readonly<Record<string, string>>; } | { readonly kind: 'put'; readonly url: string; /** Headers the client must send exactly; they are part of the signature. */ readonly headers: Readonly<Record<string, string>>; }
+PresignedUpload [type] = { readonly kind: 'post'; readonly url: string; /** Form fields to send before the file field, in order. */ readonly fields: Readonly<Record<string, string>>; } | { readonly kind: 'put'; readonly url: string; /** Headers the client must send with exactly these values (names in any casing); they are signed. */ readonly headers: Readonly<Record<string, string>>; }
 PresignRequest [interface]
     readonly contentType: string
     readonly expiresInSeconds: number
