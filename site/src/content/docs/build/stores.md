@@ -51,7 +51,9 @@ size and type. Each profile uses the strongest bind its store enforces:
   `content-type` unsigned by default and would move `x-amz-*` headers into the query, where a client
   may drop them; the store names all four as signed headers, so a request that changes or leaves out
   any of them is refused by the store, and `if-none-match: *` makes the URL write once. The client
-  must send the four headers exactly as the intent's `upload.headers` lists them.
+  must send the four headers with exactly the values in the intent's `upload.headers`. The casing of
+  a header name does not matter, as everywhere in HTTP. To read one in a test, do not rely on the
+  casing: `new Headers(upload.headers).get('content-md5')`.
 
 Pick the other bind where the store has both: `s3Store({ ..., presign: 'signed-put' })`. A bind the
 store does not have (a POST policy on R2) throws at construction.

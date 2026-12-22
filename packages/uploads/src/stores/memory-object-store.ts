@@ -5,10 +5,13 @@
  * so the conformance suite has a reference that passes it. It simulates both
  * presign binds (a POST policy and a signed PUT) through `send`, enforcing
  * the same conditions a real store would: exact length, type, MD5, write once
- * and expiry. Download URLs are signed over every query parameter, as an S3
- * presigned GET is, and `serveDownload` answers them, refusing any URL whose query was
- * changed after signing. It is `developmentOnly`, so production refuses it
- * at boot.
+ * and expiry. Header and form field names match in any casing, as HTTP and S3
+ * match them: a test that tampers with `content-type` must reach the
+ * `Content-Type` it was told to send, or the hostile upload is never made and
+ * the test passes (or fails) for the wrong reason. Download URLs are signed over
+ * every query parameter, as an S3 presigned GET is, and `serveDownload` answers
+ * them, refusing any URL whose query was changed after signing. It is
+ * `developmentOnly`, so production refuses it at boot.
  */
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -44,7 +47,12 @@ interface PendingUpload {
 /** What a client sends to a presigned upload, possibly tampered with. */
 export interface PresignedSend {
   readonly body: Uint8Array;
-  /** Override what the client claims (a hostile client sends other values than it was told to). */
+  /**
+   * Override what the client claims (a hostile client sends other values than it was told to).
+   * For a PUT, `headers`: names in any casing, an empty value leaves the header out. For a POST,
+   * `fields`: names in any casing, an empty value is sent empty. Of two casings of one name the
+   * last wins.
+   */
   readonly headers?: Readonly<Record<string, string>>;
   readonly fields?: Readonly<Record<string, string>>;
 }
@@ -65,6 +73,28 @@ interface SignedDownload {
   readonly query: string;
   readonly pins: DownloadPins;
   readonly expiresAt: number;
+}
+
+/**
+ * What the client was told to send with its overrides on top, keyed by lowercase name. With
+ * `emptyDrops` (headers, not form fields) an empty override leaves the name out.
+ */
+function overlay(
+  told: Readonly<Record<string, string>>,
+  overrides: Readonly<Record<string, string>>,
+  emptyDrops: boolean,
+): Map<string, string> {
+  const sent = new Map(Object.entries(told).map(([name, value]) => [name.toLowerCase(), value]));
+
+  const given = Object.entries(overrides).map(
+    ([name, value]) => [name.toLowerCase(), value] as const,
+  );
+
+  for (const [name] of given) sent.delete(name);
+
+  for (const [name, value] of given) if (value !== '' || !emptyDrops) sent.set(name, value);
+
+  return sent;
 }
 
 export class MemoryObjectStore implements ObjectStore {
@@ -246,9 +276,9 @@ export class MemoryObjectStore implements ObjectStore {
     const body = sent.body;
 
     if (upload.kind === 'post') {
-      const fields = { ...upload.fields, ...sent.fields };
+      const fields = overlay(upload.fields, sent.fields ?? {}, false);
 
-      if (fields['key'] !== request.key || fields['Content-Type'] !== request.contentType)
+      if (fields.get('key') !== request.key || fields.get('content-type') !== request.contentType)
         return Promise.resolve({ status: 403 });
       if (body.length !== request.size) return Promise.resolve({ status: 400 });
 
@@ -257,21 +287,29 @@ export class MemoryObjectStore implements ObjectStore {
       return Promise.resolve({ status: 204 });
     }
 
-    const headers = { ...upload.headers, ...sent.headers };
+    const headers = overlay(upload.headers, sent.headers ?? {}, true);
 
-    if (headers['Content-Type'] !== request.contentType) return Promise.resolve({ status: 403 });
-    if (headers['Content-Length'] !== String(request.size) || body.length !== request.size)
+    // A browser always sends the length of its body, unless it sends it chunked.
+    const length =
+      headers.get('content-length') ??
+      (headers.has('transfer-encoding') ? undefined : String(body.length));
+
+    if (headers.get('content-type') !== request.contentType)
+      return Promise.resolve({ status: 403 });
+    if (length !== String(request.size) || body.length !== request.size)
       return Promise.resolve({ status: 403 });
 
     if (
       request.md5 !== null &&
-      (headers['Content-MD5'] !== request.md5 || md5Base64(body) !== request.md5)
+      (headers.get('content-md5') !== request.md5 || md5Base64(body) !== request.md5)
     ) {
       return Promise.resolve({ status: 400 });
     }
 
-    if (headers['If-None-Match'] === '*' && this.objects.has(request.key))
-      return Promise.resolve({ status: 412 });
+    // Signed, so a client that changes it or leaves it out is refused before
+    // the store ever looks for an existing object.
+    if (headers.get('if-none-match') !== '*') return Promise.resolve({ status: 403 });
+    if (this.objects.has(request.key)) return Promise.resolve({ status: 412 });
 
     this.write(request.key, body, request.contentType);
 
