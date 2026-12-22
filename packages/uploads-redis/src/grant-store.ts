@@ -21,7 +21,10 @@
  *   live once more and still taken exactly once.
  *
  * The store never sees a grant secret: the core hands it `sha256(secret)` as
- * the id and an already serialized record, and both are stored as given.
+ * the id and an already serialized record, and both are stored as given. A
+ * sweep's run claim is one more `create`: a key with the same prefix that
+ * nobody takes, so it stays until its TTL. Two apps on one Redis need their
+ * own prefixes, or the sweep of one app skips because the other's claimed.
  */
 import { UploadsConfigError, type GrantStore } from '@noctcore/uploads';
 import type { Cluster, Redis } from 'ioredis';
@@ -32,7 +35,11 @@ export const DEFAULT_GRANT_PREFIX = 'uploads:grant:';
 export const MIN_REDIS_VERSION = '6.2.0';
 
 export interface RedisGrantStoreOptions {
-  /** Key prefix, so the grants share a Redis with other data safely. Default `uploads:grant:`. */
+  /**
+   * Key prefix, so the grants share a Redis with other data safely. Default
+   * `uploads:grant:`. Give each app its own when several share one Redis and
+   * use `runClaim`: a run claim is per prefix.
+   */
   readonly prefix?: string;
 }
 
