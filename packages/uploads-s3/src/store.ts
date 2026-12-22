@@ -81,7 +81,11 @@ const MAX_PRESIGN_SECONDS = 7 * 24 * 60 * 60;
 /** The most keys ListObjectsV2 returns and DeleteObjects takes per call. */
 const S3_PAGE = 1000;
 
-/** The headers a signed PUT carries in its signature, lowercase as SigV4 canonicalizes them. */
+/**
+ * The headers a signed PUT carries in its signature, lowercase as SigV4 canonicalizes them. Only
+ * this list is lowercase: `presign` returns `Content-Type` and so on in the usual HTTP casing, and
+ * HTTP compares header names in any casing.
+ */
 export const SIGNED_PUT_HEADERS: readonly string[] = [
   'content-length',
   'content-md5',

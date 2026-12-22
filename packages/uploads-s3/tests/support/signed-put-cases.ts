@@ -2,20 +2,34 @@
  * The signed PUT bind, header by header: each header the bind rests on is in
  * the signature, so a client that changes it or leaves it out must be refused
  * BY THE STORE, with nothing written. Runner-agnostic cases (node:assert), run
- * by the RustFS integration suite and by the owner-run store probe against R2.
+ * by the RustFS integration suite and by the owner-run store probe against R2,
+ * and by a unit test against the memory store, so the two cannot drift apart.
+ * Each tampered header is sent twice, as `presign` spells its name and in
+ * lowercase: a store that compares names by casing never sees the second.
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 
-import type { ConformanceCase } from '@noctcore/uploads/testing';
+import type { ObjectStore, PresignedUpload } from '@noctcore/uploads';
+import type { ConformanceCase, PresignedSendInput } from '@noctcore/uploads/testing';
 
-import { SIGNED_PUT_HEADERS, type S3ObjectStore } from '../../src';
+import { SIGNED_PUT_HEADERS } from '../../src';
 import { sendPresigned } from './http-client';
 
 const encoder = new TextEncoder();
 const md5 = (bytes: Uint8Array) => createHash('md5').update(bytes).digest('base64');
 
-export function signedPutCases(store: S3ObjectStore, prefix: string): ConformanceCase[] {
+const lowercased = (headers: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
+
+export function signedPutCases(
+  store: Pick<ObjectStore, 'presign' | 'head'>,
+  prefix: string,
+  send: (
+    upload: PresignedUpload,
+    input: PresignedSendInput,
+  ) => Promise<{ readonly status: number; readonly body?: string }> = sendPresigned,
+): ConformanceCase[] {
   const body = encoder.encode('\u0089PNG exactly these bytes');
   const other = encoder.encode('\u0089PNG different bytes!!!!');
   const longer = new Uint8Array([...body, 1, 2, 3, 4]);
@@ -79,7 +93,20 @@ export function signedPutCases(store: S3ObjectStore, prefix: string): Conformanc
       name: 'accepts the PUT exactly as signed',
       async run() {
         const { key, upload } = await presigned();
-        const response = await sendPresigned(upload, { body });
+        const response = await send(upload, { body });
+
+        assert.equal(response.status, 200, response.body);
+        assert.equal((await store.head(key))?.size, body.length);
+      },
+    },
+    {
+      name: 'accepts the PUT with every header name in lowercase',
+      async run() {
+        const { key, upload } = await presigned();
+
+        if (upload.kind !== 'put') assert.fail('expected a PUT');
+
+        const response = await send(upload, { body, headers: lowercased(upload.headers) });
 
         assert.equal(response.status, 200, response.body);
         assert.equal((await store.head(key))?.size, body.length);
@@ -89,7 +116,7 @@ export function signedPutCases(store: S3ObjectStore, prefix: string): Conformanc
       name: 'refuses a chunked PUT, or stores exactly the signed bytes and nothing else',
       async run() {
         const { key, upload } = await presigned();
-        const response = await sendPresigned(upload, { body, headers: chunked });
+        const response = await send(upload, { body, headers: chunked });
         const head = await store.head(key);
 
         if (response.status >= 400) {
@@ -104,15 +131,20 @@ export function signedPutCases(store: S3ObjectStore, prefix: string): Conformanc
         assert.equal(head.etag?.replaceAll('"', ''), createHash('md5').update(body).digest('hex'));
       },
     },
-    ...[...tampered, ...chunkedTampered].map(([name, headers, sent]) => ({
-      name: `refuses a PUT with ${name}, and writes nothing`,
-      async run() {
-        const { key, upload } = await presigned();
-        const response = await sendPresigned(upload, { body: sent, headers });
+    ...[...tampered, ...chunkedTampered]
+      .flatMap<[string, Record<string, string>, Uint8Array]>(([name, headers, sent]) => [
+        [name, headers, sent],
+        [`${name} (lowercase names)`, lowercased(headers), sent],
+      ])
+      .map(([name, headers, sent]) => ({
+        name: `refuses a PUT with ${name}, and writes nothing`,
+        async run() {
+          const { key, upload } = await presigned();
+          const response = await send(upload, { body: sent, headers });
 
-        assert.ok(response.status >= 400, `answered ${response.status}: ${response.body}`);
-        assert.equal(await store.head(key), null);
-      },
-    })),
+          assert.ok(response.status >= 400, `answered ${response.status}: ${response.body}`);
+          assert.equal(await store.head(key), null);
+        },
+      })),
   ];
 }
