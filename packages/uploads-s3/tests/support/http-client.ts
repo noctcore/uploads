@@ -54,8 +54,8 @@ export function raw(
   });
 }
 
-/** Case-insensitive merge: an override replaces the header of the same name. */
-function mergeHeaders(
+/** Case-insensitive merge of headers or form fields: an override replaces the same name. */
+function mergeNames(
   base: Readonly<Record<string, string>>,
   overrides: Readonly<Record<string, string>> = {},
 ): Record<string, string> {
@@ -67,7 +67,7 @@ function mergeHeaders(
   }
 
   for (const [name, value] of Object.entries(overrides)) {
-    // An empty override drops the header (a client that leaves it out).
+    // An empty override drops the name (a client that leaves it out).
     if (value !== '') merged[name] = value;
   }
 
@@ -107,7 +107,7 @@ export async function sendPresigned(
   input: PresignedSendInput,
 ): Promise<{ readonly status: number; readonly body: string }> {
   if (upload.kind === 'put') {
-    const headers = mergeHeaders(upload.headers, input.headers);
+    const headers = mergeNames(upload.headers, input.headers);
     const names = Object.keys(headers).map((name) => name.toLowerCase());
 
     // A browser always sends the length; a request that asks for chunked
@@ -118,11 +118,7 @@ export async function sendPresigned(
     return raw('PUT', upload.url, headers, input.body);
   }
 
-  const fields: Record<string, string> = { ...upload.fields };
-
-  for (const [name, value] of Object.entries(input.fields ?? {})) fields[name] = value;
-
-  const form = formBody(fields, input.body);
+  const form = formBody(mergeNames(upload.fields, input.fields), input.body);
 
   return raw(
     'POST',

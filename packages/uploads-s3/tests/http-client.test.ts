@@ -67,4 +67,16 @@ describe('sendPresigned', () => {
     expect(received[0]?.headers['transfer-encoding']).toBe('chunked');
     expect(received[0]?.body).toBe('hello');
   });
+
+  it('sends one form field per name when an override differs only in casing', async () => {
+    received.length = 0;
+
+    await sendPresigned(
+      { kind: 'post', url, fields: { 'Content-Type': 'image/png' } },
+      { body: new TextEncoder().encode('hello'), fields: { 'content-type': 'image/svg+xml' } },
+    );
+
+    expect(received[0]?.body).toContain('name="content-type"\r\n\r\nimage/svg+xml');
+    expect(received[0]?.body).not.toContain('name="Content-Type"');
+  });
 });
