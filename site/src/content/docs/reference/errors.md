@@ -29,7 +29,7 @@ not one of the package's own errors becomes an `UploadsUnavailableError` with th
 | `stat` | none (null when the object is gone) | the store failed | raw or foreign key |
 | `delete` | none (false when the object was already gone) | the store failed | raw or foreign key |
 | `purgeScope` | none | the store failed | unregistered policy, bad scope |
-| `sweepStaged`, `reconcile` | none (`skipped: true` when another replica holds the `runClaim`) | listing the store failed (a failed delete is only counted); with `runClaim`, also the grant store, and then the sweep did not run | unregistered policy, bad `runClaim.ttl` |
+| `sweepStaged`, `reconcile` | none (`skipped: true` when the run was already claimed within its `runClaim.ttl`, by another replica or an earlier run of this one) | listing the store failed (a failed delete is only counted); with `runClaim`, also the grant store, and then the sweep did not run | unregistered policy, bad `runClaim.ttl` |
 | `parseKey` | none (null for anything that is not an exact key of the policy) | never | unregistered policy |
 
 A body that fails or has the wrong length on `receive` is the client's fault and stays a `length`
@@ -55,10 +55,10 @@ try {
 | Field | Value |
 | --- | --- |
 | `source` | `object_store`, `grant_store`, `fence` or `scanner`. A scan that failed because the store's bytes stopped arriving is `object_store`. |
-| `retryable` | True when the same call with the same input can succeed once the port is back: no grant was spent, or the spent grant was put back. False when a spent grant could not be put back (or had expired meanwhile); the client starts over with a new intent. See the caveats below. |
+| `retryable` | True when the same call with the same input can succeed once the port is back: no grant was spent, or the spent grant was put back. False when a spent grant could not be put back (or had expired meanwhile); the client starts over with a new intent. Also false when a sweep called with `runClaim` failed after it took the claim. See the caveats below. |
 | `cause` | The raw error of the port, for your logs. |
 
-Two caveats on `retryable`:
+Three caveats on `retryable`:
 
 - On Redis, a `take` whose reply is lost (the connection drops after the server ran it) throws
   `retryable: true` although the grant is already gone. It fails closed: the retry finds an
@@ -69,6 +69,12 @@ Two caveats on `retryable`:
   `accepted`) says nothing about the grant: `ProxiedUploadRoute` answers it `retryable: false`
   from `accepted`, and in your own code catch it, log it and let the orphan reconciler finish the
   job, as the example app does.
+- A sweep called with `runClaim` keeps its claim when it throws, so the same call answers
+  `skipped: true` until the ttl ends. An outage after the claim was taken therefore has
+  `retryable: false`: let the first tick after the ttl run it. When the claim itself could not be
+  made (`source: 'grant_store'`), `retryable` is true and nothing ran. If only the reply was lost on
+  Redis, the claim may exist, and the retry then answers `skipped: true`. See
+  [a plain cron on several replicas](../../build/sweeps/#a-plain-cron-on-several-replicas).
 
 Only the package's own ports are typed. What your own code supplies is not wrapped: the audit hook
 (your `record`) and the `ClaimIndex` you pass to `reconcile` throw what they throw, because only you

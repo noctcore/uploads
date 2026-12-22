@@ -202,9 +202,10 @@ export class UploadsCleanup {
 The claim is one short-lived key in the grant store you already have. The package names it: one for
 `sweepStaged` and one per policy for `reconcile`, so they never block each other.
 
-**A skipped run says so.** Both results carry `skipped`. When it is true, this replica listed nothing,
-every count is 0 and `resumeAfter` is null. Check it before you record metrics, or a skipped run looks
-like a clean bucket. Without `runClaim` it is always false.
+**A skipped run says so.** Both results carry `skipped`. It is true when the run was already claimed
+within its ttl, normally by another replica, or by an earlier run of the same one. This call then
+listed nothing, every count is 0 and `resumeAfter` is null. Check it before you record metrics, or a
+skipped run looks like a clean bucket. Without `runClaim` it is always false.
 
 **Choosing the ttl.** The claim is not released when the run ends. Replicas' clocks differ, and a
 replica that is late would otherwise run the same tick again. So the ttl must be:
@@ -225,13 +226,19 @@ after the ttl runs again.
 
 - It is a cost saver, not a lock. A run that takes longer than the ttl can overlap the next one, which
   is as safe as running without a claim.
-- A run that throws keeps its claim. The tick is lost and the first tick after the ttl runs.
+- A run that throws keeps its claim. The tick is lost and the first tick after the ttl runs. An outage
+  then has `retryable: false`, because the same call would only answer `skipped: true` until the ttl
+  ends. Without `runClaim` the same outage is `retryable: true`.
 - When the grant store cannot answer, the call throws `UploadsUnavailableError` with source
   `grant_store`. It does not run without the claim.
+- A lost Redis reply can lose a tick. When the connection drops after Redis stored the claim but before
+  the reply arrives, the resent command (or your retry) finds the call's own claim and answers
+  `skipped: true`, although nobody ran the tick. The first tick after the ttl runs.
 - The memory grant store lives in one process, so a claim there only holds inside that process.
   Production refuses that store at boot.
-- Two apps, or two environments, on one Redis share the claim names. Give each its own `prefix` in
-  `redisGrantStore`, or one app's sweep skips because the other's ran.
+- The claim names are per grant store, not per bucket. Give every uploads instance that sweeps a
+  different bucket its own `prefix` in `redisGrantStore`: another app, another environment, or a second
+  `createUploads` in the same app. Otherwise the sweep of one bucket skips because the other's ran.
 
 **A shared position.** Each replica keeps its own position in memory, and a different replica may win
 each tick. A prefix larger than one run's cap is then covered more slowly, because each winner
