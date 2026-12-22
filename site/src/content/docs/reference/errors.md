@@ -107,10 +107,14 @@ grant that reached someone else is cancelled, not left live.
 
 `commit` does the same with a grant that was minted for another policy, or whose principal's
 session epoch has moved, and with one past its expiry that the grant store still holds. A grant the
-store has already dropped is only unknown: there is no record, so nothing is deleted. A grant of the
-other shape is spent too: a proxied grant given to `commit` has nothing staged, and a presigned
-grant given to `receive` leaves its staged object for the bucket's expiration rule or
-`sweepStaged`, because `receive` deletes nothing for a grant it refuses.
+store has already dropped is only unknown: there is no record, so nothing is deleted. A grant for a
+policy that this instance does not register (two services sharing a grant store) is spent too, but
+its staged object is left to the bucket's expiration rule or `sweepStaged`.
+
+A grant of the other shape is also spent. A proxied grant given to `commit` has anything staged
+under it deleted: usually nothing, unless an earlier `receive` met an outage. A presigned grant
+given to `receive` leaves its staged object for the expiration rule or `sweepStaged`, because
+`receive` deletes nothing for a grant it refuses.
 
 A `principalId` that is not a non-empty string of at most 256 characters is a bug in your code, not
 a mismatch: `commit` throws `UploadsUsageError` before it takes the grant.
@@ -124,8 +128,8 @@ is turned away before the grant is taken, and leaves it unspent.
 ## Sizes on the refusal events
 
 The audit hook gets the numbers behind a refusal, so a miss by one byte can be told from a 2 GB
-body without parsing `detail`. The client gets `reason` alone: no size and no detail is in the
-result of `intent`, `commit` or `receive`.
+body without parsing `detail`. The client gets no more than before: a refused `intent`, `commit`
+or `receive` returns `reason` alone, with no size and no detail.
 
 | Event | `declaredBytes` | `actualBytes` |
 | --- | --- | --- |
@@ -146,9 +150,9 @@ It is null for `missing`, `expired` and `media_type`, for a request with `Transf
 without a valid `Content-Length`, and when the store failed to take a body that had nothing wrong
 with it.
 
-The `size` of `intent.refused` is checked by nothing before the event: it can be zero, negative or
-fractional. A file over the policy's `maxBytes` is refused there, so that is where an oversized
-file usually shows.
+On a `size` refusal, `declaredBytes` of `intent.refused` is what the caller passed: it can be
+zero, negative, fractional or over `maxBytes`. A file over the policy's `maxBytes` is refused
+there, so that is where an oversized file usually shows.
 
 ## The unions grow
 
