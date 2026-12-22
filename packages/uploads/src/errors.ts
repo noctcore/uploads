@@ -33,8 +33,10 @@ export type UploadsOutageSource = 'object_store' | 'grant_store' | 'fence' | 'sc
  * once the port is back: no grant was spent, or the spent grant was put back
  * with its remaining TTL because nothing was sealed. It is false when a
  * spent grant could not be put back; the client then starts over with a new
- * intent. The raw error of the port is kept as `cause` for your logs; send
- * neither it nor the message to the client.
+ * intent. It is also false when a sweep called with `runClaim` failed after it
+ * took the claim: the claim is kept, so the same call would only answer
+ * `skipped: true` until the ttl ends. The raw error of the port is kept as
+ * `cause` for your logs; send neither it nor the message to the client.
  */
 export class UploadsUnavailableError extends Error {
   override readonly name = 'UploadsUnavailableError';
@@ -51,7 +53,7 @@ export class UploadsUnavailableError extends Error {
     this.retryable = options.retryable ?? true;
   }
 
-  /** The same outage with another `retryable` answer (a grant that could not be put back). */
+  /** The same outage with another `retryable` answer (a lost grant, a sweep that keeps its claim). */
   withRetryable(retryable: boolean): UploadsUnavailableError {
     if (retryable === this.retryable) return this;
 

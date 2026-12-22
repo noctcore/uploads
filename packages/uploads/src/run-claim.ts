@@ -13,20 +13,27 @@
  * the store is asked, so nobody can `take` a claim and free it. A claim is
  * never released either: replicas' clocks differ, a late one would run the
  * same tick again, and a release after the ttl could free a claim another
- * replica holds by then.
+ * replica holds by then. So a run that fails after it took the claim cannot be
+ * retried within the ttl, and its outage must not say it can: a retry would
+ * answer `skipped` and the outage would look like a clean tick.
  */
-import { UploadsUsageError } from './errors';
+import { UploadsUnavailableError, UploadsUsageError } from './errors';
 import { grantId } from './grant-token';
 import type { Policy } from './policy';
 import type { GrantStore } from './ports/grant-store';
 
 /**
- * Run a sweep only when no other replica on the same grant store has claimed
- * it within `ttl`. For a plain cron that fires on every replica.
+ * Run a sweep only when nobody on the same grant store has claimed it within
+ * `ttl`. For a plain cron that fires on every replica.
  *
  * The package names the claim: one for `sweepStaged`, one per policy for
- * `reconcile`. Two apps that share one grant store share those names, so give
- * each app its own key prefix.
+ * `reconcile`. Uploads instances on one grant store share those names, which
+ * is right for replicas and wrong for instances that sweep different buckets.
+ * Give each bucket its own key prefix, whether the other one belongs to
+ * another app, another environment or a second `createUploads` in this app.
+ *
+ * A sweep that throws keeps its claim, so its `UploadsUnavailableError` has
+ * `retryable: false`: the first tick after the ttl runs again.
  */
 export interface RunClaim {
   /**
@@ -39,7 +46,12 @@ export interface RunClaim {
   readonly ttl: number;
 }
 
-/** Outside the grant alphabet and length, so no client string that reaches `take` hashes to a claim id. */
+/**
+ * The `.` and `:` are outside the grant alphabet, so `isGrantShape` refuses
+ * every claim name and no client string that reaches `take` hashes to a claim
+ * id. Only those characters do that: a name can have the length of a grant
+ * (`reconcile:avatar` gives exactly 43), so keep them in the prefix.
+ */
 const RUN_CLAIM_PREFIX = 'noctcore.uploads:run-claim:';
 
 export const STAGED_RUN = 'staged';
@@ -55,10 +67,10 @@ export function runClaimName(run: string): string {
 
 /**
  * Whether this call may run: true without a claim to make (the grant store is
- * not asked), false when another caller holds the claim. Throws when the grant
- * store cannot answer.
+ * not asked), false when the claim is already held. Throws when the grant store
+ * cannot answer.
  */
-export async function claimRun(
+async function claimRun(
   grants: GrantStore,
   run: string,
   claim: RunClaim | undefined,
@@ -73,4 +85,28 @@ export async function claimRun(
 
   // The record only tells an operator what the key is; it never parses as a grant record.
   return grants.create(grantId(runClaimName(run)), JSON.stringify({ run }), ttl);
+}
+
+/**
+ * Run `sweep` under the claim of `run`, or answer `skipped` when it is held.
+ * An outage inside a claimed run is thrown as not retryable, because the claim
+ * it leaves behind would skip the retry. An outage of the claim itself stays
+ * retryable: nothing ran, and normally nothing was stored.
+ */
+export async function withRunClaim<Result>(
+  grants: GrantStore,
+  run: string,
+  claim: RunClaim | undefined,
+  skipped: () => Result,
+  sweep: () => Promise<Result>,
+): Promise<Result> {
+  if (!(await claimRun(grants, run, claim))) return skipped();
+
+  try {
+    return await sweep();
+  } catch (error) {
+    throw claim !== undefined && error instanceof UploadsUnavailableError
+      ? error.withRetryable(false)
+      : error;
+  }
 }

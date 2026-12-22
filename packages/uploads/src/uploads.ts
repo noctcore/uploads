@@ -55,7 +55,7 @@ import type { EpochFence } from './ports/epoch-fence';
 import type { GrantStore } from './ports/grant-store';
 import type { ObjectStore, PresignedUpload } from './ports/object-store';
 import type { Scanner, ScannerOff } from './ports/scanner';
-import { claimRun, reconcileRun, STAGED_RUN, type RunClaim } from './run-claim';
+import { reconcileRun, STAGED_RUN, withRunClaim, type RunClaim } from './run-claim';
 import {
   sealStaged,
   type CommitRefusal,
@@ -220,9 +220,10 @@ export interface Uploads {
    * behind them; `startAfter` (a key, or null for the start) overrides that.
    * The bucket's lifecycle rule stays the primary cleanup.
    *
-   * With `runClaim`, a call that finds the run claimed by another replica
-   * resolves with `skipped: true`, lists nothing and keeps its position; a
-   * grant store that cannot answer throws, the sweep never runs unclaimed.
+   * With `runClaim`, a call that finds the run already claimed resolves with
+   * `skipped: true`, lists nothing and keeps its position; a grant store that
+   * cannot answer throws, the sweep never runs unclaimed. An outage after the
+   * claim was taken has `retryable: false`, because the claim is kept.
    */
   sweepStaged(options?: {
     readonly limit?: number;
@@ -819,45 +820,48 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
 
     purgeScope: (policy, scope) => sweeps.purgeScope(store, registered(policy), scope),
 
-    sweepStaged: async (options = {}) => {
-      if (!(await claimRun(grants, STAGED_RUN, options.runClaim)))
-        return sweeps.skippedStagedSweep();
+    sweepStaged: async (options = {}) =>
+      withRunClaim(grants, STAGED_RUN, options.runClaim, sweeps.skippedStagedSweep, async () => {
+        const startAfter = options.startAfter === undefined ? stagedCursor : options.startAfter;
 
-      const startAfter = options.startAfter === undefined ? stagedCursor : options.startAfter;
+        const result = await sweeps.sweepStaged(
+          sweepDeps,
+          longestTtl,
+          options.limit ?? 1000,
+          startAfter,
+        );
 
-      const result = await sweeps.sweepStaged(
-        sweepDeps,
-        longestTtl,
-        options.limit ?? 1000,
-        startAfter,
-      );
+        stagedCursor = result.resumeAfter;
 
-      stagedCursor = result.resumeAfter;
-
-      return result;
-    },
+        return result;
+      }),
 
     reconcile: async (policy, options) => {
       const known = registered(policy);
       const { claimIndex, armed, runClaim } = options;
 
-      if (!(await claimRun(grants, reconcileRun(known), runClaim)))
-        return sweeps.skippedReconcile(armed);
+      return withRunClaim(
+        grants,
+        reconcileRun(known),
+        runClaim,
+        () => sweeps.skippedReconcile(armed),
+        async () => {
+          const startAfter =
+            options.startAfter === undefined
+              ? (reconcileCursors.get(known.name) ?? null)
+              : options.startAfter;
 
-      const startAfter =
-        options.startAfter === undefined
-          ? (reconcileCursors.get(known.name) ?? null)
-          : options.startAfter;
+          const result = await sweeps.reconcile(sweepDeps, known, reconcileSettings, {
+            claimIndex,
+            armed,
+            startAfter,
+          });
 
-      const result = await sweeps.reconcile(sweepDeps, known, reconcileSettings, {
-        claimIndex,
-        armed,
-        startAfter,
-      });
+          reconcileCursors.set(known.name, result.resumeAfter);
 
-      reconcileCursors.set(known.name, result.resumeAfter);
-
-      return result;
+          return result;
+        },
+      );
     },
   };
 }
