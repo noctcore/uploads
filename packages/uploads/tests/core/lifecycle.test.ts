@@ -17,6 +17,7 @@ import {
   avatarPolicy,
   bodyOf,
   documentPolicy,
+  laxGrantStore,
   md5,
   owned,
   PDF,
@@ -145,12 +146,7 @@ describe('commit', () => {
   it("answers 'expired' for a grant past its expiry even when the grant store still holds it", async () => {
     // A grant store that ignores the TTL (a Redis without expiry, a bug):
     // the record's own expiresAt still ends the grant.
-    const lax = memoryGrantStore();
-    const create = lax.create.bind(lax);
-
-    lax.create = (id, record) => create(id, record, 365 * 24 * 60 * 60_000);
-
-    const r = await rig({ config: { grants: lax } });
+    const r = await rig({ config: { grants: laxGrantStore() } });
     const grant = await presignedUpload(r, PNG);
 
     r.clock.advance(5 * 60_000 + 1);
@@ -324,13 +320,7 @@ describe('sizes on the refusal events', () => {
   });
 
   it('expired carries the declared size of the record it read, and nothing measured', async () => {
-    const lax = memoryGrantStore();
-    const create = lax.create.bind(lax);
-
-    // Keeps the record past its expiry, so the record's own expiresAt decides.
-    lax.create = (id, record) => create(id, record, 365 * 24 * 60 * 60_000);
-
-    const r = await rig({ config: { grants: lax } });
+    const r = await rig({ config: { grants: laxGrantStore() } });
     const expired = { declaredBytes: PNG.length, actualBytes: null };
     const commit = { principalId: 'user-1' };
 
