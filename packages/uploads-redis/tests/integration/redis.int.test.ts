@@ -6,6 +6,7 @@ import {
   definePolicy,
   memoryObjectStore,
   mib,
+  minutes,
   type Uploads,
 } from '@noctcore/uploads';
 import { grantStoreConformance, runConformance } from '@noctcore/uploads/testing';
@@ -99,6 +100,74 @@ for (const [name, url] of [
         expect(value).not.toContain(intent.grant);
         expect(ttl).toBeGreaterThan(0);
         expect(ttl).toBeLessThanOrEqual(policy.grantTtl);
+      });
+    });
+
+    describe(`${name} run claim`, () => {
+      it('of 10 concurrent instances exactly one runs the sweep, and the claim expires', async () => {
+        const keyPrefix = `run-claim-${Date.now()}:`;
+        const store = memoryObjectStore();
+        const list = store.list.bind(store);
+        let lists = 0;
+
+        store.list = (...args) => {
+          lists += 1;
+
+          return list(...args);
+        };
+
+        const policy = definePolicy('avatar', {
+          prefix: 'avatars',
+          types: { 'image/png': 'sniffed' },
+          maxBytes: mib(1),
+          shapes: ['presigned'],
+          scan: { off: 'test' },
+        });
+
+        // One connection per instance, as separate replicas have.
+        const replicas = await Promise.all(
+          Array.from({ length: 10 }, () =>
+            createUploads({
+              environment: 'test',
+              store,
+              grants: redisGrantStore(connect(url ?? ''), { prefix: keyPrefix }),
+              fence: { off: 'test' },
+              scanner: { off: 'test' },
+              policies: [policy],
+            }),
+          ),
+        );
+
+        const tick = async (ttl: number) => {
+          const results = await Promise.all(
+            replicas.map((uploads) => uploads.sweepStaged({ runClaim: { ttl } })),
+          );
+
+          return results.filter(({ skipped }) => !skipped).length;
+        };
+
+        expect(await tick(minutes(1))).toBe(1);
+        expect(lists).toBe(1);
+
+        const keys = await redis.keys(`${keyPrefix}*`);
+
+        expect(keys).toEqual([
+          expect.stringMatching(new RegExp(`^${keyPrefix}[0-9a-f]{64}$`, 'u')),
+        ]);
+
+        const [key] = keys as [string];
+        const ttl = await redis.pttl(key);
+
+        expect(ttl).toBeGreaterThan(0);
+        expect(ttl).toBeLessThanOrEqual(minutes(1));
+
+        // Let it run out now instead of waiting a minute: the next tick has one winner again.
+        await redis.pexpire(key, 1);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        expect(await tick(minutes(1))).toBe(1);
+        expect(lists).toBe(2);
+        await redis.del(key);
       });
     });
   });
