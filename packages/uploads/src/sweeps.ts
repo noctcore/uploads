@@ -32,9 +32,10 @@ export interface SweepDeps {
 
 export interface StagedSweepResult {
   /**
-   * True when another replica held the run claim: this call listed nothing,
-   * every count is 0 and `resumeAfter` is null, so do not save that position.
-   * Always false without `runClaim`.
+   * True when the run was already claimed within its ttl, by another replica or
+   * by an earlier run of this one: this call listed nothing, every count is 0
+   * and `resumeAfter` is null, so do not save that position. Always false
+   * without `runClaim`.
    */
   readonly skipped: boolean;
   readonly listed: number;
@@ -48,7 +49,7 @@ export interface StagedSweepResult {
   readonly resumeAfter: string | null;
 }
 
-/** The answer of a staged sweep another replica had claimed. */
+/** The answer of a staged sweep whose run was already claimed. */
 export function skippedStagedSweep(): StagedSweepResult {
   return {
     skipped: true,
@@ -152,9 +153,10 @@ export interface ReconcileSettings {
 
 export interface ReconcileResult {
   /**
-   * True when another replica held the policy's run claim: this call listed
-   * nothing, every count is 0 and `resumeAfter` is null, so do not save that
-   * position. Always false without `runClaim`.
+   * True when the policy's run was already claimed within its ttl, by another
+   * replica or by an earlier run of this one: this call listed nothing, every
+   * count is 0 and `resumeAfter` is null, so do not save that position. Always
+   * false without `runClaim`.
    */
   readonly skipped: boolean;
   readonly listed: number;
@@ -180,7 +182,7 @@ export interface ReconcileResult {
   readonly armed: boolean;
 }
 
-/** The answer of a reconcile another replica had claimed. */
+/** The answer of a reconcile whose run was already claimed. */
 export function skippedReconcile(armed: boolean): ReconcileResult {
   return {
     skipped: true,

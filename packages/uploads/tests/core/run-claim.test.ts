@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { hours, memoryGrantStore, minutes, UploadsUsageError, type ClaimIndex } from '../../src';
+import { parseGrantRecord } from '../../src/grant-token';
 import { PNG, rig } from '../support';
 
 const runClaim = { ttl: minutes(30) };
@@ -116,14 +117,34 @@ describe('run claim on sweepStaged', () => {
 
     store.list = () => Promise.reject(new Error('store down'));
 
+    // Not retryable: a retry would answer `skipped`, and the outage would look like a clean tick.
     await expect(first.uploads.sweepStaged({ runClaim })).rejects.toMatchObject({
+      name: 'UploadsUnavailableError',
       source: 'object_store',
+      retryable: false,
+      cause: { message: 'store down' },
     });
 
     store.list = list;
+    expect((await first.uploads.sweepStaged({ runClaim })).skipped).toBe(true);
     expect((await second.uploads.sweepStaged({ runClaim })).skipped).toBe(true);
     clock.advance(runClaim.ttl);
     expect((await second.uploads.sweepStaged({ runClaim })).skipped).toBe(false);
+  });
+
+  it('without a claim the same outage stays retryable, and the retry runs', async () => {
+    const { store, first } = await replicas();
+    const { list } = store;
+
+    store.list = () => Promise.reject(new Error('store down'));
+
+    await expect(first.uploads.sweepStaged()).rejects.toMatchObject({
+      source: 'object_store',
+      retryable: true,
+    });
+
+    store.list = list;
+    expect((await first.uploads.sweepStaged()).skipped).toBe(false);
   });
 });
 
@@ -168,10 +189,65 @@ describe('run claim on reconcile', () => {
       await first.uploads.sweepStaged({ runClaim }),
       await first.uploads.reconcile(first.avatar, options),
       await first.uploads.reconcile(first.document, options),
-      await first.uploads.reconcile(first.avatar, options),
     ];
 
-    expect(runs.map(({ skipped }) => skipped)).toEqual([false, false, false, true]);
+    expect(runs.map(({ skipped }) => skipped)).toEqual([false, false, false]);
+
+    // A skipped run reports the `armed` it was called with.
+    expect(await first.uploads.reconcile(first.avatar, options)).toEqual({
+      ...RECONCILE_EMPTY,
+      skipped: true,
+      armed: false,
+    });
+  });
+
+  it('a run that throws keeps its claim: an outage is not retryable, your own error is unchanged', async () => {
+    const { store, clock, first } = await replicas();
+    const options = { claimIndex: countingIndex(), armed: true };
+    const { list } = store;
+
+    store.list = () => Promise.reject(new Error('store down'));
+
+    await expect(first.uploads.reconcile(first.avatar, options)).rejects.toMatchObject({
+      source: 'object_store',
+      retryable: true,
+    });
+
+    await expect(
+      first.uploads.reconcile(first.avatar, { ...options, runClaim }),
+    ).rejects.toMatchObject({
+      name: 'UploadsUnavailableError',
+      source: 'object_store',
+      retryable: false,
+    });
+
+    store.list = list;
+
+    expect((await first.uploads.reconcile(first.avatar, { ...options, runClaim })).skipped).toBe(
+      true,
+    );
+
+    const raw = new Error('database down');
+    const claimIndex: ClaimIndex = { claimed: () => Promise.reject(raw) };
+
+    store.write('docs/a/0b8f9a52-5f3c-4a52-9a83-4d1b8c8e1f01.pdf', PNG, 'application/pdf');
+    clock.advance(hours(25));
+
+    await expect(
+      first.uploads.reconcile(first.document, { claimIndex, armed: true, runClaim }),
+    ).rejects.toBe(raw);
+  });
+
+  it('refuses an unregistered policy before it takes the claim of the registered one', async () => {
+    const { grants, first, second } = await replicas();
+    const options = { claimIndex: countingIndex(), armed: false, runClaim };
+
+    // Same name as the registered policy, another object.
+    await expect(first.uploads.reconcile(second.avatar, options)).rejects.toThrow(
+      UploadsUsageError,
+    );
+
+    expect(grants.size).toBe(0);
   });
 });
 
@@ -195,6 +271,50 @@ describe('run claim and the grant store', () => {
     ).toBe(false);
 
     expect(calls).toEqual([]);
+  });
+
+  it('stores the name of the run, which never parses as a grant', async () => {
+    const { grants, first } = await replicas();
+    const records: string[] = [];
+    const create = grants.create.bind(grants);
+
+    grants.create = (id, record, ttl) => {
+      records.push(record);
+
+      return create(id, record, ttl);
+    };
+
+    await first.uploads.sweepStaged({ runClaim });
+
+    await first.uploads.reconcile(first.avatar, {
+      claimIndex: countingIndex(),
+      armed: false,
+      runClaim,
+    });
+
+    expect(records).toEqual(['{"run":"staged"}', '{"run":"reconcile:avatar"}']);
+    expect(records.map(parseGrantRecord)).toEqual([null, null]);
+  });
+
+  it('a claim whose reply was lost throws retryable, and the retry is skipped', async () => {
+    const { grants, clock, first, lists } = await replicas();
+    const create = grants.create.bind(grants);
+
+    grants.create = async (id, record, ttl) => {
+      await create(id, record, ttl);
+      throw new Error('read ECONNRESET');
+    };
+
+    await expect(first.uploads.sweepStaged({ runClaim })).rejects.toMatchObject({
+      source: 'grant_store',
+      retryable: true,
+    });
+
+    grants.create = create;
+    expect((await first.uploads.sweepStaged({ runClaim })).skipped).toBe(true);
+    expect(lists).toEqual([]);
+    clock.advance(runClaim.ttl);
+    expect((await first.uploads.sweepStaged({ runClaim })).skipped).toBe(false);
   });
 
   it('an outage of the grant store throws and the sweep does not run unclaimed', async () => {
