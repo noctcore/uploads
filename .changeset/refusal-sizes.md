@@ -10,6 +10,6 @@ Action needed: a test or fake that builds one of these events by hand must add t
 
 Docs: /reference/errors/
 
-`actualBytes` is a lower bound for a proxied body that ran too long, because reading stops at the first chunk past the declared size. The `declaredBytes` of `intent.refused` is what the caller passed, unchecked, and null when it is not a finite number. The docs also say now that a grant presented by another principal is spent: its staged object is deleted and the owner starts over with a new intent.
+`actualBytes` is a lower bound for a proxied body that ran too long, because reading stops at the first chunk past the declared size. The `declaredBytes` of `intent.refused` is what the caller passed (unchecked on a `size` refusal), and null when it is not a finite number. The docs also say now that a grant presented by another principal is spent: its staged object is deleted and the owner starts over with a new intent.
 
 That error leaves the grant unspent. Before this, a `null` principal from untyped code skipped the comparison and the upload was accepted, and any other malformed value spent the grant.

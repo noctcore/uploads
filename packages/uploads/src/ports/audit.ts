@@ -29,8 +29,9 @@ export type UploadsEvent =
       readonly reason: string;
       /**
        * The size the caller asked for, in bytes, so a `size` refusal shows by
-       * how much. Unchecked input: it can be zero, negative or fractional.
-       * Null when what was passed is not a finite number.
+       * how much. On that refusal it is unchecked input: it can be zero,
+       * negative, fractional or over `maxBytes`. Null when what was passed is
+       * not a finite number.
        */
       readonly declaredBytes: number | null;
     }
