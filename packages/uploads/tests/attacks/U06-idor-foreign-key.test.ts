@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OwnedKey } from '../../src';
-import { PNG, presignedUpload, rig } from '../support';
+import { bodyOf, PNG, presignedUpload, rig, stagingKeys } from '../support';
 
 describe('U6 foreign-key-refused-on-attach-and-delete', () => {
   it("parseKey(...).ownedBy refuses another scope's key and every malformed key", async () => {
@@ -69,11 +69,52 @@ describe('U6 foreign-key-refused-on-attach-and-delete', () => {
       reason: 'expired',
     });
 
+    // Gone at once, before the owner does anything.
+    expect(r.store.keys()).toEqual([]);
+    expect(r.grants.size).toBe(0);
+
     expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toEqual({
       ok: false,
       reason: 'expired',
     });
 
+    expect(r.audit.ofType('grant.restored')).toEqual([]);
+
+    // The owner starts over: a fresh intent and a new upload work.
+    const fresh = await presignedUpload(r, PNG);
+
+    expect(await r.uploads.commit(r.avatar, { grant: fresh, principalId: 'user-1' })).toMatchObject(
+      { ok: true },
+    );
+  });
+
+  it('spends a presigned grant sent to receive, and leaves its staged object to the sweeps', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+
+    expect(
+      await r.uploads.receive(r.avatar, {
+        grant,
+        contentType: 'application/octet-stream',
+        contentLength: PNG.length,
+        body: bodyOf(PNG),
+      }),
+    ).toEqual({ ok: false, reason: 'expired' });
+
+    expect(r.grants.size).toBe(0);
+    expect(stagingKeys(r)).toHaveLength(1);
+  });
+
+  it('spends a grant committed under another policy and deletes its staged object', async () => {
+    const r = await rig();
+    const grant = await presignedUpload(r, PNG);
+
+    expect(await r.uploads.commit(r.document, { grant, principalId: 'user-1' })).toEqual({
+      ok: false,
+      reason: 'expired',
+    });
+
+    expect(r.grants.size).toBe(0);
     expect(r.store.keys()).toEqual([]);
   });
 

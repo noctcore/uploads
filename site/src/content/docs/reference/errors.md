@@ -98,6 +98,26 @@ U7). The audit hook records `grant.restored`; `grant.restore_failed` when the gr
 it; and `grant.restore_skipped` when the grant had expired before it could be put back (nothing was
 left to restore, and the outage is `retryable: false`).
 
+### A grant that does not fit the call
+
+`commit` takes the grant before it compares anything, so a grant presented by another principal is
+spent, not only refused. Its staged object is deleted and nothing is put back. The owner's own
+later `commit` gets `expired`: they ask for a new intent and upload again. This is on purpose. A
+grant that reached someone else is cancelled, not left live.
+
+`commit` does the same with a grant that was minted for another policy, or whose principal's
+session epoch has moved, and with one past its expiry that the grant store still holds. A grant the
+store has already dropped is only unknown: there is no record, so nothing is deleted. A grant of the
+other shape is spent too: a proxied grant given to `commit` has nothing staged, and a presigned
+grant given to `receive` leaves its staged object for the bucket's expiration rule or
+`sweepStaged`, because `receive` deletes nothing for a grant it refuses.
+
+`receive` is given no principal, so it compares none: on the proxied route the grant itself is the
+credential. The policy, the shape, the expiry and the session epoch of the principal the grant was
+minted for are still checked. Hand a grant only to the caller you authorized at `intent`. A request
+refused for its `Content-Type`, its `Transfer-Encoding` or a missing or malformed `Content-Length`
+is turned away before the grant is taken, and leaves it unspent.
+
 ## Sizes on the refusal events
 
 The audit hook gets the numbers behind a refusal, so a miss by one byte can be told from a 2 GB
