@@ -11,8 +11,9 @@
  * and the declared MD5, so two colliding files of the declared size are two of
  * its own files, either of which it could have declared. They would share an
  * ETag too, which the reads of the staging object are pinned to, but no
- * verdict rests on those: the commit checks the sealed copy, which no
- * presigned URL can write. Do not use this hash to identify or trust a file.
+ * acceptance rests on those alone: before it accepts, the commit checks the
+ * sealed copy again, and no presigned URL can write that one. Do not use this
+ * hash to identify or trust a file.
  *
  * The other trap is where this runs. It is browser code: it imports nothing
  * outside this folder and uses no Node global (lint enforces both), and it
