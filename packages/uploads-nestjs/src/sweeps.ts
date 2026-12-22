@@ -19,7 +19,9 @@
  *
  * A separate entry so `@noctcore/jobs` stays an optional peer: the main entry
  * never imports it, and an app without jobs calls `uploads.sweepStaged()` and
- * `uploads.reconcile(...)` from its own scheduler.
+ * `uploads.reconcile(...)` from its own scheduler (with `runClaim` when that
+ * fires on every replica). The sweeps here pass no claim: the queue already
+ * hands each tick to one replica.
  */
 import {
   Logger,

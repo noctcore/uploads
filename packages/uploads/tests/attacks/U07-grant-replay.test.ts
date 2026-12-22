@@ -9,17 +9,22 @@
 // credential: it is put back only by the one caller that took it, with its
 // original expiry, and only when no sealed copy exists.
 //
+// A sweep's run claim lives in the same grant store, so a client must not be
+// able to spend one as a grant (that would free the claim).
+//
 // Stopped by: uploads.ts (one atomic `take` per spend; `restore` only after
 //   a refusal or outage that left nothing sealed), the GrantStore contract
 //   (exactly one concurrent take wins; a taken id is free for `create`;
-//   proved by the conformance suite) and grant-token.ts (stored as
-//   sha256(secret), short TTL).
+//   proved by the conformance suite), grant-token.ts (stored as
+//   sha256(secret), short TTL) and run-claim.ts (ids of names no grant has).
 // Learn: The attack table, U7 (/uploads/learn/attacks/#u7)
 import { Readable } from 'node:stream';
 
 import { describe, expect, it } from 'vitest';
 
-import { MemoryGrantStore, type PresignedUpload } from '../../src';
+import { MemoryGrantStore, minutes, type PresignedUpload } from '../../src';
+import { grantId, isGrantShape, mintGrant } from '../../src/grant-token';
+import { reconcileRun, runClaimName, STAGED_RUN } from '../../src/run-claim';
 import { avatarIntent, PNG, presignedUpload, rig, stagingKeys } from '../support';
 
 describe('U7 grant-spent-once-under-concurrency', () => {
@@ -187,5 +192,68 @@ describe('U7 put-back-grant-is-not-a-replay', () => {
       ok: false,
       reason: 'expired',
     });
+  });
+});
+
+describe('U7 run-claim-is-not-a-grant', () => {
+  const runClaim = { ttl: minutes(30) };
+
+  it('no string a client presents takes a run claim', async () => {
+    const r = await rig();
+    const names = [STAGED_RUN, reconcileRun(r.avatar), reconcileRun(r.document)].map(runClaimName);
+    const claimIndex = { claimed: () => Promise.resolve(new Set<string>()) };
+
+    await r.uploads.sweepStaged({ runClaim });
+
+    for (const policy of [r.avatar, r.document])
+      await r.uploads.reconcile(policy, { claimIndex, armed: false, runClaim });
+
+    expect(r.grants.size).toBe(3);
+
+    // The name, its stored id, and the id in the alphabet and length of a grant.
+    const presented = names.flatMap((name) => [
+      name,
+      grantId(name),
+      Buffer.from(grantId(name), 'hex').toString('base64url'),
+    ]);
+
+    for (const grant of presented) {
+      expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toEqual({
+        ok: false,
+        reason: 'expired',
+      });
+
+      expect(
+        await r.uploads.receive(r.document, {
+          grant,
+          contentType: 'application/octet-stream',
+          contentLength: PNG.length,
+          body: Readable.from([Buffer.from(PNG)]),
+        }),
+      ).toEqual({ ok: false, reason: 'expired' });
+    }
+
+    expect(r.grants.size).toBe(3);
+    expect((await r.uploads.sweepStaged({ runClaim })).skipped).toBe(true);
+  });
+
+  it('a minted grant never has the shape of a claim name, so uploads work while claims are held', async () => {
+    const r = await rig();
+
+    expect(isGrantShape(mintGrant())).toBe(true);
+
+    // The last one is padded to the 43 characters of a grant.
+    for (const run of [STAGED_RUN, reconcileRun(r.avatar), 'x'.repeat(16)])
+      expect(isGrantShape(runClaimName(run))).toBe(false);
+
+    await r.uploads.sweepStaged({ runClaim });
+
+    const grant = await presignedUpload(r, PNG);
+
+    expect(await r.uploads.commit(r.avatar, { grant, principalId: 'user-1' })).toMatchObject({
+      ok: true,
+    });
+
+    expect((await r.uploads.sweepStaged({ runClaim })).skipped).toBe(true);
   });
 });

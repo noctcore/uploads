@@ -55,6 +55,7 @@ import type { EpochFence } from './ports/epoch-fence';
 import type { GrantStore } from './ports/grant-store';
 import type { ObjectStore, PresignedUpload } from './ports/object-store';
 import type { Scanner, ScannerOff } from './ports/scanner';
+import { claimRun, reconcileRun, STAGED_RUN, type RunClaim } from './run-claim';
 import {
   sealStaged,
   type CommitRefusal,
@@ -218,10 +219,15 @@ export interface Uploads {
    * end, so young objects at the front of `stage/` cannot starve old ones
    * behind them; `startAfter` (a key, or null for the start) overrides that.
    * The bucket's lifecycle rule stays the primary cleanup.
+   *
+   * With `runClaim`, a call that finds the run claimed by another replica
+   * resolves with `skipped: true`, lists nothing and keeps its position; a
+   * grant store that cannot answer throws, the sweep never runs unclaimed.
    */
   sweepStaged(options?: {
     readonly limit?: number;
     readonly startAfter?: string | null;
+    readonly runClaim?: RunClaim;
   }): Promise<sweeps.StagedSweepResult>;
   /**
    * List the policy's sealed objects (at most `orphans.scanCap` keys) and
@@ -229,7 +235,8 @@ export interface Uploads {
    * run continues where the previous run of this instance for the same policy
    * stopped and starts over at the end, so a prefix larger than the cap is
    * covered over several runs; `startAfter` (a key, or null for the start)
-   * overrides that.
+   * overrides that. `runClaim` works as for `sweepStaged`, with one claim per
+   * policy, so policies never block each other.
    */
   reconcile(
     policy: Policy,
@@ -237,6 +244,7 @@ export interface Uploads {
       readonly claimIndex: ClaimIndex;
       readonly armed: boolean;
       readonly startAfter?: string | null;
+      readonly runClaim?: RunClaim;
     },
   ): Promise<sweeps.ReconcileResult>;
 }
@@ -812,6 +820,9 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
     purgeScope: (policy, scope) => sweeps.purgeScope(store, registered(policy), scope),
 
     sweepStaged: async (options = {}) => {
+      if (!(await claimRun(grants, STAGED_RUN, options.runClaim)))
+        return sweeps.skippedStagedSweep();
+
       const startAfter = options.startAfter === undefined ? stagedCursor : options.startAfter;
 
       const result = await sweeps.sweepStaged(
@@ -828,6 +839,10 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
 
     reconcile: async (policy, options) => {
       const known = registered(policy);
+      const { claimIndex, armed, runClaim } = options;
+
+      if (!(await claimRun(grants, reconcileRun(known), runClaim)))
+        return sweeps.skippedReconcile(armed);
 
       const startAfter =
         options.startAfter === undefined
@@ -835,7 +850,8 @@ export async function createUploads(config: UploadsConfig): Promise<Uploads> {
           : options.startAfter;
 
       const result = await sweeps.reconcile(sweepDeps, known, reconcileSettings, {
-        ...options,
+        claimIndex,
+        armed,
         startAfter,
       });
 

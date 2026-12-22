@@ -55,7 +55,7 @@ export class UploadRoute extends ProxiedUploadRoute {}
   `UploadsSweepsModule.register({ orphans: [{ policy, claimIndex, armed }] })` registers
   `uploads.staged` (hourly) and `uploads.orphans.<policy>` (daily) as jobs sweeps, so one replica
   runs each tick. Without jobs, call `uploads.sweepStaged()` and `uploads.reconcile(...)` from
-  your own scheduler.
+  your own scheduler, with `runClaim: { ttl }` when it fires on every replica.
 - **Keys** come back through `uploads.parseKey(policy, key)?.ownedBy(scope)`, the only key a
   download takes. Use the instance's `parseKey` (or load one build of the core): an `OwnedKey`
   made by the ESM build of `@noctcore/uploads` is refused by its CJS build, which fails closed.
