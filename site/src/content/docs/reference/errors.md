@@ -98,6 +98,35 @@ U7). The audit hook records `grant.restored`; `grant.restore_failed` when the gr
 it; and `grant.restore_skipped` when the grant had expired before it could be put back (nothing was
 left to restore, and the outage is `retryable: false`).
 
+## Sizes on the refusal events
+
+The audit hook gets the numbers behind a refusal, so a miss by one byte can be told from a 2 GB
+body without parsing `detail`. The client gets `reason` alone: no size and no detail is in the
+result of `intent`, `commit` or `receive`.
+
+| Event | `declaredBytes` | `actualBytes` |
+| --- | --- | --- |
+| `intent.refused` | the `size` passed to `intent`; null when it is not a finite number | the event has no such field |
+| `upload.refused` | the size the grant was minted for; null when no grant record was read | what was measured, below; null when nothing was |
+
+Both fields of `upload.refused` are always there. `actualBytes` is:
+
+- The size of the staged or sealed object, when `commit` or `receive` refuses it after the upload
+  (`size`, `type`, `signature`, `changed`, `infected`).
+- The `Content-Length` of a `receive` request, when it is a valid number that differs from the
+  declared size.
+- The bytes counted of a `receive` body that was too long, too short or broke off. A body that is
+  too long is cut off at the first chunk past the declared size, so this number is a **lower
+  bound**, not the size the client was sending.
+
+It is null for `missing`, `expired` and `media_type`, for a request with `Transfer-Encoding` or
+without a valid `Content-Length`, and when the store failed to take a body that had nothing wrong
+with it.
+
+The `size` of `intent.refused` is checked by nothing before the event: it can be zero, negative or
+fractional. A file over the policy's `maxBytes` is refused there, so that is where an oversized
+file usually shows.
+
 ## The unions grow
 
 `CommitRefusal`, `ReceiveRefusal`, `IntentRefusal` and the audit hook's `UploadsEvent` may gain

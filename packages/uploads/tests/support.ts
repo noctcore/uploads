@@ -153,3 +153,12 @@ export function owned(r: Rig, policy: Policy, key: string, scope?: string): Owne
 export function stagingKeys(r: Rig): string[] {
   return r.store.keys().filter((key) => key.startsWith('stage/'));
 }
+
+/** The sizes on the newest `upload.refused` event. */
+export function sizes(r: Rig): { declaredBytes: number | null; actualBytes: number | null } {
+  const event = r.audit.ofType('upload.refused').at(-1);
+
+  if (event === undefined) throw new Error('no upload.refused event');
+
+  return { declaredBytes: event.declaredBytes, actualBytes: event.actualBytes };
+}

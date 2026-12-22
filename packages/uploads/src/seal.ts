@@ -83,6 +83,8 @@ export interface SealDeps {
 interface Refusal {
   readonly reason: CommitRefusal;
   readonly detail: string;
+  /** The size of the sealed copy, when it is what differs from the declared size. */
+  readonly actualBytes?: number;
 }
 
 type Judged = { readonly entry: TypeEntry } | Refusal;
@@ -217,7 +219,8 @@ async function checkSealed(
 
   if (head === null || head.etag === null)
     return { reason: 'changed', detail: 'sealed copy missing or without an etag' };
-  if (head.size !== size) return { reason: 'size', detail: `sealed copy is ${head.size} bytes` };
+  if (head.size !== size)
+    return { reason: 'size', detail: `sealed copy is ${head.size} bytes`, actualBytes: head.size };
 
   const leading = await deps.store.readRange(key, SNIFF_BYTES, head.etag);
 
@@ -233,40 +236,52 @@ async function checkSealed(
   return scanSealed(deps, policy, key, head.etag, size);
 }
 
+/** What the seal answers: the public result plus what only the audit event carries. */
+type Sealed =
+  | (Accepted & { readonly detail?: undefined })
+  | (Refused & { readonly detail: string; readonly actualBytes: number | null });
+
 /**
  * Seal and check the staged object of a spent grant. The staging object is
  * deleted on an acceptance and on every refusal but `missing`; the sealed
  * copy is deleted on any refusal or outage. Returns the accepted record or
- * the refusal with its internal detail; an outage throws (see the header).
+ * the refusal with its internal detail and the object size the store showed
+ * (null for `missing`); an outage throws (see the header).
  */
 export async function sealStaged(
   deps: SealDeps,
   policy: Policy,
   record: GrantRecord,
   knownSha256: string | null,
-): Promise<(Accepted & { readonly detail?: undefined }) | (Refused & { readonly detail: string })> {
-  const refuse = async (reason: CommitRefusal, detail: string, ...keys: string[]) => {
+): Promise<Sealed> {
+  const refuse = async (
+    reason: CommitRefusal,
+    detail: string,
+    actualBytes: number | null,
+    ...keys: string[]
+  ) => {
     for (const key of keys) await deleteQuietly(deps, key);
 
-    return { ok: false as const, reason, detail };
+    return { ok: false as const, reason, detail, actualBytes };
   };
 
   const staging = record.stagingKey;
   const head = await deps.store.head(staging);
 
-  if (head === null) return refuse('missing', 'no object under the staging key');
+  if (head === null) return refuse('missing', 'no object under the staging key', null);
   if (head.size !== record.size)
-    return refuse('size', `staged ${head.size} bytes, declared ${record.size}`, staging);
-  if (head.etag === null) return refuse('changed', 'staged object has no etag to pin', staging);
+    return refuse('size', `staged ${head.size} bytes, declared ${record.size}`, head.size, staging);
+  if (head.etag === null)
+    return refuse('changed', 'staged object has no etag to pin', head.size, staging);
 
   const leading = await deps.store.readRange(staging, SNIFF_BYTES, head.etag);
 
   if (leading === 'changed')
-    return refuse('changed', 'staged object moved before the sniff', staging);
+    return refuse('changed', 'staged object moved before the sniff', head.size, staging);
 
   const judged = judgeBytes(policy, record.type, leading);
 
-  if ('reason' in judged) return refuse(judged.reason, judged.detail, staging);
+  if ('reason' in judged) return refuse(judged.reason, judged.detail, head.size, staging);
 
   const key = sealedKey(policy, record.scope, judged.entry.ext);
 
@@ -296,14 +311,15 @@ async function copyAndCheck(
   etag: string,
   entry: TypeEntry,
   key: string,
-): Promise<(Accepted & { readonly detail?: undefined }) | (Refused & { readonly detail: string })> {
+): Promise<Sealed> {
   const staging = record.stagingKey;
 
-  const refuse = async (reason: CommitRefusal, detail: string) => {
+  // The staged object was the declared size, or the seal would not be here.
+  const refuse = async (reason: CommitRefusal, detail: string, actualBytes = record.size) => {
     await deleteQuietly(deps, key);
     await deleteQuietly(deps, staging);
 
-    return { ok: false as const, reason, detail };
+    return { ok: false as const, reason, detail, actualBytes };
   };
 
   const copied = await deps.store.copy(staging, key, {
@@ -317,7 +333,7 @@ async function copyAndCheck(
 
   const checked = await checkSealed(deps, policy, key, record.size, entry);
 
-  if ('reason' in checked) return refuse(checked.reason, checked.detail);
+  if ('reason' in checked) return refuse(checked.reason, checked.detail, checked.actualBytes);
   if (checked.refusal !== null) return refuse(checked.refusal.reason, checked.refusal.detail);
 
   // Accepted: the staging object has served its purpose.

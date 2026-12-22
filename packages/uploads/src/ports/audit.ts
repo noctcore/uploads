@@ -27,6 +27,12 @@ export type UploadsEvent =
       readonly principalId: string;
       readonly scope: string;
       readonly reason: string;
+      /**
+       * The size the caller asked for, in bytes, so a `size` refusal shows by
+       * how much. Unchecked input: it can be zero, negative or fractional.
+       * Null when what was passed is not a finite number.
+       */
+      readonly declaredBytes: number | null;
     }
   | {
       readonly type: 'upload.committed';
@@ -47,6 +53,21 @@ export type UploadsEvent =
       readonly reason: string;
       /** The internal cause (a scanner signature, which fence moved); never shown to the client. */
       readonly detail: string;
+      /**
+       * The size the grant was minted for, in bytes. Null when no grant record
+       * was read.
+       */
+      readonly declaredBytes: number | null;
+      /**
+       * What the store or the request showed, in bytes: the staged or sealed
+       * object's size on a commit's refusals, a valid `Content-Length` that
+       * differs from the declared size, or what was counted of a body that was
+       * too long, too short or broke off. A body that is too long is cut off at
+       * the first chunk past the declared size, so then this is a lower bound,
+       * not the size of what was being sent. Null when nothing was measured.
+       * Never shown to the client.
+       */
+      readonly actualBytes: number | null;
     }
   | {
       /**
