@@ -25,8 +25,9 @@ const store = s3Store({
 ```
 
 Peer dependencies: `@aws-sdk/client-s3`, `@aws-sdk/s3-presigned-post` and
-`@aws-sdk/s3-request-presigner`, 3.729.0 or later. RustFS runs the conformance suite in CI; R2 and
-AWS are proved with the owner-run store probe (`scripts/store-probe.ts`).
+`@aws-sdk/s3-request-presigner`, 3.729.0 or later. RustFS runs the conformance suite in CI, and R2 is
+proved with the owner-run store probe (`scripts/store-probe.ts`). The `aws` profile has not been run
+against real S3 yet; that happens before 1.0.
 
 Docs: <https://noctcore.github.io/uploads/build/stores/>. Source and issues:
 <https://github.com/noctcore/uploads>.

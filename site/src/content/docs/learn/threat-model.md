@@ -26,10 +26,10 @@ Every row of [the attack table](../attacks/) is one of these, with the test that
   scope before `intent`, and you decide who may read a file before `ownedBy(scope)`. A grant then
   carries that decision to the byte route, and only that decision.
 - **The store's capabilities.** A store says what it enforces (a POST policy, a signed PUT,
-  signatures, the copy ETag pin). The S3 profiles are proved against RustFS in CI and against R2
-  or AWS by the [store probe](../../build/stores/#proving-a-store-the-store-probe). A store that
-  claims more than it enforces breaks the guarantees that rest on it, so run the probe before you
-  rely on a new S3-compatible store.
+  signatures, the copy ETag pin). The `rustfs` profile is proved in CI and `r2` by the
+  [store probe](../../build/stores/#proving-a-store-the-store-probe); `aws` has not been run against
+  real S3 yet. A store that claims more than it enforces breaks the guarantees that rest on it, so
+  run the probe before you rely on AWS or on a new S3-compatible store.
 - **The scanner.** A clean verdict from clamd means clamd's signatures did not match. The package
   makes the scan fail closed (down, slow, cut off, over its limit, or a verdict without the whole
   file read all refuse), but it cannot make the signatures better.

@@ -40,7 +40,8 @@ bun run services:down
   integration suites skip locally; CI sets `UPLOADS_REQUIRE_SERVICES=1` so they can never skip there.
 - RustFS runs the S3 conformance and integration suites. s3rver is there for quick local development
   and gets a smoke test only: it accepts unsigned writes and ignores the conditional headers the seal
-  and the size cap rest on. R2 and AWS are proved by the owner-run store probe (RELEASING.md).
+  and the size cap rest on. R2 is proved by the owner-run store probe (RELEASING.md);
+  AWS has not been probed yet.
 - `bun run format` rewrites every file with Prettier; `format:check` only reports.
 - `bun run lint` uses type information, so never run it with `--cache`. `bunx eslint . --fix`
   applies the blank-line rules.
