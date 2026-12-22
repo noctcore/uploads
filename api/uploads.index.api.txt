@@ -42,6 +42,16 @@
       "default": "./dist/testing.cjs"
     }
   },
+  "./browser": {
+    "import": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
+    "require": {
+      "types": "./dist/browser.d.cts",
+      "default": "./dist/browser.cjs"
+    }
+  },
   "./package.json": "./package.json"
 }
 

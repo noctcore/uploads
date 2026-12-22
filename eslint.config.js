@@ -108,6 +108,37 @@ export default tseslint.config(
     rules: { 'no-console': 'error' },
   },
   {
+    // The `./browser` entry runs in a page: it imports nothing outside its own
+    // folder (the rest of the package is Node code, and so is every bare
+    // specifier a bundler would have to polyfill) and it uses no Node global.
+    files: ['packages/uploads/src/browser/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(?!\\./(?!.*\\.\\.))',
+              message: 'The browser entry imports only from its own folder.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['Buffer', 'process', 'global', 'require', 'module', '__dirname', '__filename'],
+        ...['setImmediate', 'clearImmediate'],
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'ImportExpression',
+          message: 'The browser entry imports only from its own folder, statically.',
+        },
+      ],
+    },
+  },
+  {
     // Scripts and configs are the processes that own the environment, so they
     // read it directly.
     files: SCRIPTS,
