@@ -25,22 +25,10 @@ publishing (GitHub OIDC), so there is no npm token anywhere, and every version c
    release), with the behaviour changes and actions needed first. The docs changelog page
    (`/changelog/`) is rebuilt from the same data file.
 
-If the publish worked but the GitHub release was not created, run the `release` workflow by hand
-from `main` and approve it: with nothing pending, it creates the missing release for the newest
-version when its `@noctcore/uploads@<version>` tag exists, and does nothing when the release is
-already there.
+If a publish was rejected, stopped part way or left no GitHub release, see [Recovery](#recovery).
 
 The release jobs run only on `main`. Never run `npm publish` by hand for a real version and never
 push release tags by hand.
-
-### A rejected or failed publish
-
-Re-run the original run from the Actions page. It plans at its own commit, so it still publishes that
-version after later merges. A manual run does not: it plans at the tip of `main`, and once a new
-changeset is there it only updates the Version Packages PR, asking for no approval.
-
-After a partial publish the re-run publishes the rest (`changeset publish` skips versions that are
-already on npm). The GitHub release may then need one manual run from `main`.
 
 ## The release approval
 
@@ -58,39 +46,38 @@ behind it. Approve or reject it promptly.
 npm shows a trusted publish a few minutes after the job ends, so `plan` also counts a version as
 published when its `<name>@<version>` tag is on origin.
 
-## Packages that do not ship yet
+## Recovery
 
-A package that is not ready to release keeps `"private": true` in its `package.json`. Changesets
-never publishes a private package, so a push to `main` with no changeset pending cannot publish an
-empty shell. The lane that ships a package removes the flag in the same pull request as the
-package's first changeset. Today all four packages are publishable: `@noctcore/uploads`,
-`@noctcore/uploads-s3`, `@noctcore/uploads-redis` and `@noctcore/uploads-nestjs`.
+"Re-run the original run" means its own page under Actions. A re-run plans at that run's commit, so
+it publishes that commit's version after later merges. **Never re-run an old publish once a newer
+version is out:** it may move the `latest` tag back (inferred, npm's docs do not say what a late
+publish of an older version does here).
 
-## Checks before a release
+- **A publish was rejected, or failed before any package was published:** re-run the original run and
+  approve `publish`. With no changeset on `main` since, a manual run from `main` does the same. Once
+  a new changeset has landed, a manual run only updates the Version Packages PR.
+- **A queued run was cancelled because a newer push replaced it,** and it was the one that had a
+  version to publish: re-run it, as for a rejected one. The `plan` job of a run that sees pending
+  changesets and an unpublished version prints a warning that says so.
+- **A publish stopped part way:** re-run the original run. Do not start a manual run: when `main` has
+  moved, it would build the remaining packages from another commit under the same version and tag
+  them there. The re-run publishes the rest (`changeset publish` skips what is on npm) and creates
+  the GitHub release.
+- **Everything is published but the GitHub release is missing:** run the workflow by hand from `main`
+  and approve `publish`. It creates the release when the `@noctcore/uploads@<version>` tag exists,
+  and does nothing when the release is already there. With a changeset pending on `main` a manual run
+  does not get there: on an up to date `main` with the tags fetched, run `bun install` and then
+  `bun run release-notes release --recover` (needs `gh auth login`).
 
-`bun run check:package` (publint and arethetypeswrong) and `bun run release:dry-run` (build, then
-`npm publish --dry-run`) show what would be published. The package ships only `dist`, `README.md`,
-`LICENSE` and `package.json`.
+## npm
 
-## Owner-only steps
+Publishing uses npm trusted publishing (OIDC). There is no npm token in this repository. Each package
+needs a trusted publisher on npmjs.com: repository `noctcore/uploads`, workflow `release.yml`,
+environment `release`. A new package name has to exist on npm before a trusted publisher can be
+added, so its first version is a placeholder publish (see
+[Once, for the first publish](#once-for-the-first-publish)).
 
-### Once, to set up the repository
-
-1. The public repository `noctcore/uploads` exists and `main` holds the scaffold commit.
-2. Copy the settings of `noctcore/auth`:
-   - the `main` ruleset: pull request required, the required checks
-     `build · lint · typecheck · package shape`, `test`, `test · windows`,
-     `integration · rustfs · s3rver · clamd · redis` and `changeset status`, no force push, no
-     deletion;
-   - Actions: "Allow GitHub Actions to create and approve pull requests" on (the Version Packages
-     PR), and workflow permissions read-only by default (each workflow asks for what it needs);
-   - private vulnerability reporting, Dependabot alerts and security updates, secret scanning and
-     push protection on; Discussions as on auth.
-3. Create the labels the workflows and templates use (the labeler never creates one):
-   `release`, `dependencies`, `ci`, `bug`, `enhancement`, `pkg: uploads`, `pkg: uploads-s3`,
-   `pkg: uploads-redis`, `pkg: uploads-nestjs`, `area: testing`, `area: docs`.
-
-### Once, when the approval is added
+### Owner steps: bind the trusted publishers to `release`
 
 The `release` environment exists: the owner is its required reviewer and its deployment branches are
 limited to `main`. Keep it: a job that names a missing environment makes GitHub create it with no
@@ -129,6 +116,38 @@ connection that allows staged publishing only refuses `changeset publish`. After
 
 At that first gated publish, check that the `version` job did not run, that `publish` waited for the
 approval, and that the version has provenance and a GitHub release.
+
+## Packages that do not ship yet
+
+A package that is not ready to release keeps `"private": true` in its `package.json`. Changesets
+never publishes a private package, so a push to `main` with no changeset pending cannot publish an
+empty shell. The lane that ships a package removes the flag in the same pull request as the
+package's first changeset. Today all four packages are publishable: `@noctcore/uploads`,
+`@noctcore/uploads-s3`, `@noctcore/uploads-redis` and `@noctcore/uploads-nestjs`.
+
+## Checks before a release
+
+`bun run check:package` (publint and arethetypeswrong) and `bun run release:dry-run` (build, then
+`npm publish --dry-run`) show what would be published. The package ships only `dist`, `README.md`,
+`LICENSE` and `package.json`.
+
+## Owner-only steps
+
+### Once, to set up the repository
+
+1. The public repository `noctcore/uploads` exists and `main` holds the scaffold commit.
+2. Copy the settings of `noctcore/auth`:
+   - the `main` ruleset: pull request required, the required checks
+     `build · lint · typecheck · package shape`, `test`, `test · windows`,
+     `integration · rustfs · s3rver · clamd · redis` and `changeset status`, no force push, no
+     deletion;
+   - Actions: "Allow GitHub Actions to create and approve pull requests" on (the Version Packages
+     PR), and workflow permissions read-only by default (each workflow asks for what it needs);
+   - private vulnerability reporting, Dependabot alerts and security updates, secret scanning and
+     push protection on; Discussions as on auth.
+3. Create the labels the workflows and templates use (the labeler never creates one):
+   `release`, `dependencies`, `ci`, `bug`, `enhancement`, `pkg: uploads`, `pkg: uploads-s3`,
+   `pkg: uploads-redis`, `pkg: uploads-nestjs`, `area: testing`, `area: docs`.
 
 ### Once, for the first publish
 

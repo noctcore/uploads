@@ -2,8 +2,9 @@
  * Decides what the release workflow does on a push to main, before any job that
  * holds a write token or the `release` environment starts.
  *
- * - `changesets=true`: pending changesets exist, so the Version Packages PR is
- *   opened or updated (no approval needed, nothing is published).
+ * - `changesets=true`: pending changesets exist, so the version job runs (no approval
+ *   needed, nothing is published). It opens or updates the Version Packages PR, except
+ *   when every pending changeset is empty: then the action opens none.
  * - `unpublished=true`: no changesets are pending and at least one public package
  *   has a version npm does not know yet, so the publish job (which waits for the
  *   `release` environment) has something to do.
