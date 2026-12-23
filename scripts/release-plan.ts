@@ -38,13 +38,17 @@ export interface Manifest {
   private?: boolean;
 }
 
-/** Markdown files in `.changeset/` that changesets does not read as changesets. */
-const NOT_A_CHANGESET = /^(?:\..*|readme\.md|agents\.md|claude\.md|gemini\.md)$/iu;
+/** Markdown files changesets never reads as a changeset (`@changesets/read`). */
+const IGNORED = new Set(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']);
+
+function isChangeset(file: string): boolean {
+  if (file.startsWith('.') || !file.endsWith('.md')) return false;
+
+  return !IGNORED.has(file) && !/^readme\.md$/iu.test(file);
+}
 
 function changesetFiles(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-
-  return readdirSync(dir).filter((file) => file.endsWith('.md') && !NOT_A_CHANGESET.test(file));
+  return existsSync(dir) ? readdirSync(dir).filter(isChangeset) : [];
 }
 
 /** Whether `changeset pre enter` is in force (and `changeset pre exit` has not run). */
@@ -56,12 +60,15 @@ function inPrereleaseMode(dir: string): boolean {
   return (JSON.parse(readFileSync(state, 'utf8')) as { mode?: string }).mode === 'pre';
 }
 
-/** What the next version run would consume, read the way the Changesets action reads it. */
+/**
+ * What the next version run would consume, by the rule of the Changesets action:
+ * `.changeset/*.md`, and also `.changeset/pre/*.md` unless in prerelease mode.
+ */
 function pendingChangesets(root: string): string[] {
   const dir = join(root, '.changeset');
-  const pending = changesetFiles(dir);
+  const added = changesetFiles(dir);
 
-  return inPrereleaseMode(dir) ? pending : [...pending, ...changesetFiles(join(dir, 'pre'))];
+  return inPrereleaseMode(dir) ? added : [...added, ...changesetFiles(join(dir, 'pre'))];
 }
 
 function publicPackages(root: string): Manifest[] {
@@ -211,7 +218,7 @@ export interface Plan {
 }
 
 /** The plan for the tree at `root`. npm and origin are asked only with no changesets pending. */
-export function releasePlan(
+export function planRelease(
   root: string,
   run: Runner,
   log: (line: string) => void = console.log,
@@ -232,7 +239,7 @@ export function releasePlan(
 }
 
 function main(): void {
-  const { changesets, unpublished } = releasePlan(ROOT, runCommand);
+  const { changesets, unpublished } = planRelease(ROOT, runCommand);
   const lines = [`changesets=${changesets}`, `unpublished=${unpublished}`];
 
   console.log(lines.join('\n'));
