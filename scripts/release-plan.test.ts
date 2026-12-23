@@ -180,12 +180,38 @@ describe('planRelease', () => {
     return { run, calls };
   }
 
-  test('pending changesets take the Version Packages path and ask nobody', () => {
-    const { run, calls } = registry([]);
+  test('pending changesets take the Version Packages path, silently when npm has all', () => {
+    const { run } = registry(['@noctcore/uploads@0.4.0']);
+    const lines: string[] = [];
     const root = tree(['quiet-owls-sing.md'], [core]);
+    const plan = planRelease(root, run, (line) => lines.push(line));
 
-    expect(planRelease(root, run, quiet)).toEqual({ changesets: true, unpublished: false });
-    expect(calls).toEqual([]);
+    expect(plan).toEqual({ changesets: true, unpublished: false });
+    expect(lines).toEqual([]);
+  });
+
+  test('pending changesets with a version npm lacks warn, with the same outputs', () => {
+    const { run } = registry(['@noctcore/uploads@0.4.0']);
+    const lines: string[] = [];
+    const root = tree(['quiet-owls-sing.md'], [core, s3]);
+    const plan = planRelease(root, run, (line) => lines.push(line));
+
+    expect(plan).toEqual({ changesets: true, unpublished: false });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith('::warning::@noctcore/uploads-s3@0.4.0 is not on npm');
+    expect(lines[0]).toContain('Re-run the original run');
+  });
+
+  test('a failing lookup on the version path warns and does not fail the plan', () => {
+    const run = runner({ status: 1, stdout: '', stderr: 'npm error\ncode ENOTFOUND' });
+    const lines: string[] = [];
+    const root = tree(['quiet-owls-sing.md'], [core]);
+    const plan = planRelease(root, run, (line) => lines.push(line));
+
+    expect(plan).toEqual({ changesets: true, unpublished: false });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith('::warning::could not check npm');
+    expect(lines[0]).not.toContain('\n');
   });
 
   test('no changesets and one version npm does not have is unpublished', () => {
@@ -373,4 +399,58 @@ describe('release-plan.ts run by the workflow', () => {
     },
     SLOW,
   );
+});
+
+interface Job {
+  if?: string;
+  needs?: string;
+  environment?: unknown;
+  permissions?: unknown;
+  steps: { id?: string; run?: string }[];
+}
+
+/** The approval holds only while the workflow keeps this shape. */
+describe('release.yml guards the approval', () => {
+  const workflow = Bun.YAML.parse(
+    readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'),
+  ) as { permissions?: unknown; jobs: Record<string, Job> };
+
+  const { plan, version, publish } = workflow.jobs;
+
+  test('publish runs in the release environment', () => {
+    expect(publish?.environment).toBe('release');
+  });
+
+  test('only publish holds id-token: write', () => {
+    expect(workflow.permissions).toEqual({});
+
+    const holders = Object.entries(workflow.jobs)
+      .filter(([, job]) => {
+        // A missing block or `write-all` would hand out the token without naming it.
+        if (typeof job.permissions !== 'object' || job.permissions === null) return true;
+
+        return 'id-token' in job.permissions;
+      })
+      .map(([name]) => name);
+
+    expect(holders).toEqual(['publish']);
+  });
+
+  test('plan keeps to main, and version and publish run only on its outputs', () => {
+    expect(plan?.if).toBe("github.ref == 'refs/heads/main'");
+    expect(version?.needs).toBe('plan');
+    expect(version?.if).toBe("needs.plan.outputs.changesets == 'true'");
+    expect(publish?.needs).toBe('plan');
+
+    expect(publish?.if).toBe(
+      "needs.plan.outputs.changesets == 'false' && " +
+        "(needs.plan.outputs.unpublished == 'true' || github.event_name == 'workflow_dispatch')",
+    );
+  });
+
+  test('the plan step runs this script', () => {
+    const step = plan?.steps.find((candidate) => candidate.id === 'plan');
+
+    expect(step?.run).toBe('bun scripts/release-plan.ts');
+  });
 });

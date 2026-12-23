@@ -4,7 +4,9 @@
  *
  * - `changesets=true`: pending changesets exist, so the version job runs (no approval
  *   needed, nothing is published). It opens or updates the Version Packages PR, except
- *   when every pending changeset is empty: then the action opens none.
+ *   when every pending changeset is empty: then the action opens none. npm is still
+ *   asked, only to print a `::warning::` for a version it does not have: this run
+ *   will not publish it. A lookup that fails here warns and does not fail the run.
  * - `unpublished=true`: no changesets are pending and at least one public package
  *   has a version npm does not know yet, so the publish job (which waits for the
  *   `release` environment) has something to do.
@@ -214,25 +216,48 @@ export interface Plan {
   unpublished: boolean;
 }
 
+function unpublishedVersions(root: string, run: Runner, log: (line: string) => void): Manifest[] {
+  const remoteTags = fetchRemoteTags(run);
+
+  return publicPackages(root).filter((manifest) => !isPublished(manifest, run, remoteTags, log));
+}
+
+/**
+ * A run that takes the version path publishes nothing, so a version left over from
+ * a publish that did not finish would otherwise go unnoticed.
+ */
+function warnLeftBehind(root: string, run: Runner, log: (line: string) => void): void {
+  try {
+    for (const { name, version } of unpublishedVersions(root, run, log))
+      log(
+        `::warning::${name}@${version} is not on npm and this run will not publish it, ` +
+          'because changesets are pending. Re-run the original run that should have published ' +
+          'it, from the Actions page (see RELEASING.md).',
+      );
+  } catch (error) {
+    const reason = String(error).replace(/\s+/gu, ' ');
+
+    log(`::warning::could not check npm for versions this run leaves unpublished: ${reason}`);
+  }
+}
+
 /** Reads the tree at `root` and says which path a push to main takes. */
 export function planRelease(
   root: string,
   run: Runner,
   log: (line: string) => void = console.log,
 ): Plan {
-  if (pendingChangesets(root).length > 0) return { changesets: true, unpublished: false };
+  if (pendingChangesets(root).length > 0) {
+    warnLeftBehind(root, run, log);
 
-  const remoteTags = fetchRemoteTags(run);
-  let unpublished = false;
-
-  for (const manifest of publicPackages(root)) {
-    if (isPublished(manifest, run, remoteTags, log)) continue;
-
-    unpublished = true;
-    log(`not on npm yet: ${manifest.name}@${manifest.version}`);
+    return { changesets: true, unpublished: false };
   }
 
-  return { changesets: false, unpublished };
+  const waiting = unpublishedVersions(root, run, log);
+
+  for (const { name, version } of waiting) log(`not on npm yet: ${name}@${version}`);
+
+  return { changesets: false, unpublished: waiting.length > 0 };
 }
 
 function main(): void {
