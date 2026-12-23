@@ -10,26 +10,45 @@ publishing (GitHub OIDC), so there is no npm token anywhere, and every version c
    writes the entry in the format of [.changeset/README.md](.changeset/README.md); a PR that
    releases nothing runs `bun run changeset --empty`. The `changeset status` check enforces it, and
    `bun run check:changesets` fails an entry that breaks the format.
-2. **Merging to `main` opens or updates the "Version Packages" PR.** The workflow runs
+2. **Merging to `main` opens or updates the "Version Packages" PR.** The `version` job runs
    `bun run version-packages`, which runs `harness release-notes version`: it bumps the version,
    writes the package CHANGELOGs, records the version in `changelog/releases.json` and rewrites the
    root `CHANGELOG.md`, then refreshes `bun.lock`. The PR shows the exact notes.
 3. **Review the Version Packages PR.** Check the version and the changelog text. Edit a changeset on
    `main` if the wording is wrong, and the PR updates itself.
-4. **Merging the Version Packages PR publishes.** With no changesets pending, the workflow builds
-   and tests, then runs `bun run release` (`changeset publish`). The new version goes to npm with
-   provenance, the workflow pushes a `@noctcore/uploads@<version>` tag for each package, and one
-   GitHub release `v<version>` covers all four packages (one version, so one release), with the
-   behaviour changes and actions needed first. The docs changelog page (`/changelog/`) is rebuilt
-   from the same data file.
+4. **Merging the Version Packages PR publishes, after an approval.** With no changesets pending and
+   a version that npm does not have, the `publish` job starts and waits for the `release`
+   environment's required reviewer (see [The release approval](#the-release-approval)). Once
+   approved it builds and tests, then runs `bun run release` (`changeset publish`). The new version
+   goes to npm with provenance, the workflow pushes a `@noctcore/uploads@<version>` tag for each
+   package, and one GitHub release `v<version>` covers all four packages (one version, so one
+   release), with the behaviour changes and actions needed first. The docs changelog page
+   (`/changelog/`) is rebuilt from the same data file.
 
 If the publish worked but the GitHub release was not created, run the `release` workflow by hand
-from `main`: with nothing pending, it creates the missing release for the newest version when every
-per-package tag of it exists, and does nothing when the release is already there.
+from `main` and approve it: with nothing pending, it creates the missing release for the newest
+version when its `@noctcore/uploads@<version>` tag exists, and does nothing when the release is
+already there.
 
-The release job runs only on `main`. Never run `npm publish` by hand for a real version and never
+The release jobs run only on `main`. Never run `npm publish` by hand for a real version and never
 push release tags by hand. If a run fails halfway, re-run the failed workflow: `changeset publish`
 skips versions that already exist on npm.
+
+## The release approval
+
+`release.yml` has three jobs. `plan` (read only) picks the path with `scripts/release-plan.ts`,
+which you can run locally. `version` (write token, no OIDC) opens or updates the Version Packages PR
+whenever changesets are pending, with no approval. `publish` is the only job with `id-token: write`
+and the only one in `environment: release`: it runs only when no changesets are pending and a public
+package's version is not on npm, or on a manual run from `main`, and it stops until the required
+reviewer approves the run in the Actions UI (or a repository admin bypasses the protection, which
+the environment allows). A push with nothing to publish skips the job.
+
+A waiting `publish` run holds the workflow's concurrency group, so later pushes to `main` queue
+behind it. Approve or reject it promptly.
+
+npm shows a trusted publish a few minutes after the job ends, so `plan` also counts a version as
+published when its `<name>@<version>` tag is on origin.
 
 ## Packages that do not ship yet
 
@@ -63,6 +82,36 @@ package's first changeset. Today all four packages are publishable: `@noctcore/u
    `release`, `dependencies`, `ci`, `bug`, `enhancement`, `pkg: uploads`, `pkg: uploads-s3`,
    `pkg: uploads-redis`, `pkg: uploads-nestjs`, `area: testing`, `area: docs`.
 
+### Once, when the approval is added
+
+The `release` environment exists: the owner is its required reviewer and its deployment branches are
+limited to `main`. Keep it: a job that names a missing environment makes GitHub create it with no
+protection.
+
+The four trusted publishers were registered with no environment. npm's docs call the environment an
+optional field, so a binding without one goes on accepting the workflow, with or without the
+environment; until it is replaced, a `release.yml` on another branch that drops `environment:` and
+the `main` guard could still publish. Replace the binding of every package with one that names
+`release`. A connection cannot be edited, only removed and created again, and a new one expires
+unless a publish uses it within 2 days, so do this when the first gated `publish` run is waiting for
+approval, and approve the run afterwards (`npx npm@12` because `npm trust` needs a newer npm than
+Node 22 ships; log in with 2FA):
+
+```sh
+for pkg in uploads uploads-s3 uploads-redis uploads-nestjs; do
+  npx npm@12 trust list "@noctcore/$pkg"
+  npx npm@12 trust revoke "@noctcore/$pkg" --id=<id of the entry with no environment>
+  npx npm@12 trust github "@noctcore/$pkg" --repo noctcore/uploads --file release.yml --environment release --allow-publish
+done
+```
+
+Afterwards `npx npm@12 trust list` shows, for each package, repository `noctcore/uploads`, workflow
+`release.yml` and environment `release`. Keep `--allow-publish`: a connection that
+allows staged publishing only refuses `changeset publish`.
+
+At that first gated publish, check that the `version` job did not run, that `publish` waited for the
+approval, and that the version has provenance and a GitHub release.
+
 ### Once, for the first publish
 
 npm only lets you register a trusted publisher on a package that exists, so each name is created
@@ -82,11 +131,11 @@ for each.
    ```
 
 2. Register the trusted publisher, either on npmjs.com (package, Settings, Trusted publisher,
-   GitHub Actions: organization or user `noctcore`, repository `uploads`, workflow `release.yml`, no
-   environment) or from the command line:
+   GitHub Actions: organization or user `noctcore`, repository `uploads`, workflow `release.yml`,
+   environment `release`, direct `npm publish` allowed) or from the command line:
 
    ```sh
-   npx npm@12 trust github @noctcore/uploads --repo noctcore/uploads --file release.yml --allow-publish
+   npx npm@12 trust github @noctcore/uploads --repo noctcore/uploads --file release.yml --environment release --allow-publish
    ```
 
    Run the first CI publish soon after: a trust configuration that has never been used can expire
@@ -102,7 +151,8 @@ for each.
 
 ### Every release
 
-- Merge the Version Packages PR. Nothing else publishes.
+- Merge the Version Packages PR, then approve the `publish` run waiting on the `release`
+  environment. Nothing else publishes.
 - Moving dist-tags needs an interactive npm login with 2FA (trusted publishing only covers
   `npm publish`).
 
