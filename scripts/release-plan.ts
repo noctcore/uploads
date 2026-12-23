@@ -3,9 +3,7 @@
  * holds a write token or the `release` environment starts.
  *
  * - `changesets=true`: pending changesets exist, so the Version Packages PR is
- *   opened or updated (no approval needed, nothing is published). In prerelease
- *   mode the ones already released into `.changeset/pre/` do not count; after
- *   `changeset pre exit` they do, because the next version run releases them.
+ *   opened or updated (no approval needed, nothing is published).
  * - `unpublished=true`: no changesets are pending and at least one public package
  *   has a version npm does not know yet, so the publish job (which waits for the
  *   `release` environment) has something to do.
@@ -38,37 +36,35 @@ export interface Manifest {
   private?: boolean;
 }
 
-/** Markdown files changesets never reads as a changeset (`@changesets/read`). */
-const IGNORED = new Set(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']);
-
-function isChangeset(file: string): boolean {
-  if (file.startsWith('.') || !file.endsWith('.md')) return false;
-
-  return !IGNORED.has(file) && !/^readme\.md$/iu.test(file);
-}
+/** Markdown in `.changeset` that changesets never reads as a changeset. */
+const NOT_CHANGESETS = [/^README\.md$/iu, /^AGENTS\.md$/u, /^CLAUDE\.md$/u, /^GEMINI\.md$/u];
 
 function changesetFiles(dir: string): string[] {
-  return existsSync(dir) ? readdirSync(dir).filter(isChangeset) : [];
-}
+  if (!existsSync(dir)) return [];
 
-/** Whether `changeset pre enter` is in force (and `changeset pre exit` has not run). */
-function inPrereleaseMode(dir: string): boolean {
-  const state = join(dir, 'pre.json');
-
-  if (!existsSync(state)) return false;
-
-  return (JSON.parse(readFileSync(state, 'utf8')) as { mode?: string }).mode === 'pre';
+  return readdirSync(dir).filter(
+    (file) =>
+      file.endsWith('.md') &&
+      !file.startsWith('.') &&
+      !NOT_CHANGESETS.some((pattern) => pattern.test(file)),
+  );
 }
 
 /**
- * What the next version run would consume, by the rule of the Changesets action:
- * `.changeset/*.md`, and also `.changeset/pre/*.md` unless in prerelease mode.
+ * The changesets the Changesets action would see, so the plan and the action never
+ * disagree (`readChangesetState` over `@changesets/read`): the ones in `.changeset`
+ * and the ones in `.changeset/pre`, which holds what each prerelease consumed. The
+ * latter do not count while `pre.json` says `pre`; after `changeset pre exit` they do.
  */
 function pendingChangesets(root: string): string[] {
   const dir = join(root, '.changeset');
-  const added = changesetFiles(dir);
+  const preFile = join(dir, 'pre.json');
 
-  return inPrereleaseMode(dir) ? added : [...added, ...changesetFiles(join(dir, 'pre'))];
+  const inPreMode =
+    existsSync(preFile) &&
+    (JSON.parse(readFileSync(preFile, 'utf8')) as { mode?: unknown }).mode === 'pre';
+
+  return [...changesetFiles(dir), ...(inPreMode ? [] : changesetFiles(join(dir, 'pre')))];
 }
 
 function publicPackages(root: string): Manifest[] {
@@ -217,7 +213,7 @@ export interface Plan {
   unpublished: boolean;
 }
 
-/** The plan for the tree at `root`. npm and origin are asked only with no changesets pending. */
+/** Reads the tree at `root` and says which path a push to main takes. */
 export function planRelease(
   root: string,
   run: Runner,
