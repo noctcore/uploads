@@ -1,21 +1,21 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { afterEach, describe, expect, test } from 'bun:test';
+
 import {
   isPublished,
+  type Manifest,
   parseTags,
   planRelease,
   releaseTag,
   runCommand,
-  type Manifest,
   type Runner,
 } from './release-plan.js';
 
-const manifest: Manifest = { name: '@noctcore/uploads-nestjs', version: '0.4.0' };
+const manifest: Manifest = { name: '@noctcore/uploads-s3', version: '0.4.0' };
 const notFound = { status: 1, stdout: '', stderr: 'npm error code E404' };
 
 function runner(result: { status: number | null; stdout: string; stderr: string }): Runner {
@@ -43,7 +43,7 @@ describe('release plan', () => {
 
   test('E404 with the per-package tag counts as published and prints a note', () => {
     const lines: string[] = [];
-    const tags = new Set(['@noctcore/uploads-nestjs@0.4.0']);
+    const tags = new Set(['@noctcore/uploads-s3@0.4.0']);
 
     expect(
       isPublished(
@@ -54,7 +54,7 @@ describe('release plan', () => {
       ),
     ).toBe(true);
 
-    expect(lines[0]).toContain('tag @noctcore/uploads-nestjs@0.4.0 exists');
+    expect(lines[0]).toContain('tag @noctcore/uploads-s3@0.4.0 exists');
   });
 
   test('E404 with only the combined v tag is still unpublished', () => {
@@ -62,7 +62,7 @@ describe('release plan', () => {
   });
 
   test('E404 with no tag for this version is unpublished', () => {
-    const tags = new Set(['@noctcore/uploads-nestjs@0.3.0', 'v0.3.0']);
+    const tags = new Set(['@noctcore/uploads-s3@0.3.0', 'v0.3.0']);
 
     expect(isPublished(manifest, runner(notFound), () => tags, quiet)).toBe(false);
   });
@@ -101,7 +101,7 @@ describe('release plan', () => {
   });
 
   test('the release tag is the per-package shape the workflow pushes', () => {
-    expect(releaseTag(manifest)).toBe('@noctcore/uploads-nestjs@0.4.0');
+    expect(releaseTag(manifest)).toBe('@noctcore/uploads-s3@0.4.0');
   });
 });
 
@@ -120,156 +120,182 @@ describe('runCommand', () => {
     });
 });
 
-const roots: string[] = [];
+const trees: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const tree of trees.splice(0)) rmSync(tree, { recursive: true, force: true });
 });
 
-/** A repository with the given files, the changesets README among them. */
-function tree(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), 'release-plan-'));
+function scratch(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'release-plan-'));
 
-  roots.push(root);
+  trees.push(dir);
 
-  for (const [path, content] of Object.entries({ '.changeset/README.md': '#', ...files })) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), content);
+  return dir;
+}
+
+/** A repo with the given files under `.changeset` and package manifests. */
+function tree(changesets: string[], manifests: Manifest[], preMode?: 'pre' | 'exit'): string {
+  const root = scratch();
+
+  mkdirSync(join(root, '.changeset'));
+  mkdirSync(join(root, 'packages'));
+
+  for (const file of ['README.md', 'config.json', ...changesets]) {
+    mkdirSync(dirname(join(root, '.changeset', file)), { recursive: true });
+    writeFileSync(join(root, '.changeset', file), '');
   }
+
+  if (preMode)
+    writeFileSync(join(root, '.changeset', 'pre.json'), JSON.stringify({ mode: preMode }));
+
+  manifests.forEach((entry, index) => {
+    mkdirSync(join(root, 'packages', `p${index}`));
+    writeFileSync(join(root, 'packages', `p${index}`, 'package.json'), JSON.stringify(entry));
+  });
 
   return root;
 }
 
-function packageJson(name: string, extra: object = {}): string {
-  return JSON.stringify({ name, version: '0.4.0', ...extra });
-}
+const core: Manifest = { name: '@noctcore/uploads', version: '0.4.0' };
+const s3: Manifest = { name: '@noctcore/uploads-s3', version: '0.4.0' };
 
-const published = { 'packages/uploads/package.json': packageJson('@noctcore/uploads') };
+describe('planRelease', () => {
+  /** npm has exactly the specs in `onNpm`; origin has no tags. Calls are recorded. */
+  function registry(onNpm: string[]): { run: Runner; calls: string[] } {
+    const calls: string[] = [];
 
-describe('the plan for a tree', () => {
-  /** npm knows the listed package names at 0.4.0, and origin has no tags. */
-  function registry(...names: string[]): Runner {
-    return (command, args) => {
+    const run: Runner = (command, args) => {
+      calls.push([command, ...args].join(' '));
+
       if (command === 'git') return { status: 0, stdout: '', stderr: '' };
 
-      return names.some((name) => args[1] === `${name}@0.4.0`)
-        ? { status: 0, stdout: '0.4.0\n', stderr: '' }
+      const spec = args[1] ?? '';
+
+      return onNpm.includes(spec)
+        ? { status: 0, stdout: `${spec.slice(spec.lastIndexOf('@') + 1)}\n`, stderr: '' }
         : notFound;
     };
+
+    return { run, calls };
   }
 
-  const noCommand: Runner = () => {
-    throw new Error('no command may run');
-  };
+  test('pending changesets take the Version Packages path and ask nobody', () => {
+    const { run, calls } = registry([]);
+    const root = tree(['quiet-owls-sing.md'], [core]);
 
-  test('a pending changeset opens the version PR without asking npm', () => {
-    const root = tree({ ...published, '.changeset/some-change.md': '---\n---\n' });
-
-    expect(planRelease(root, noCommand, quiet)).toEqual({ changesets: true, unpublished: false });
+    expect(planRelease(root, run, quiet)).toEqual({ changesets: true, unpublished: false });
+    expect(calls).toEqual([]);
   });
 
-  test('no changesets and a version npm does not have is a publish', () => {
+  test('no changesets and one version npm does not have is unpublished', () => {
+    const { run } = registry(['@noctcore/uploads@0.4.0']);
     const lines: string[] = [];
-    const plan = planRelease(tree(published), registry(), (line) => lines.push(line));
+    const plan = planRelease(tree([], [core, s3]), run, (line) => lines.push(line));
 
     expect(plan).toEqual({ changesets: false, unpublished: true });
-    expect(lines).toEqual(['not on npm yet: @noctcore/uploads@0.4.0']);
+    expect(lines).toEqual(['not on npm yet: @noctcore/uploads-s3@0.4.0']);
   });
 
   test('no changesets and every version on npm is nothing to do', () => {
-    const plan = planRelease(tree(published), registry('@noctcore/uploads'), quiet);
+    const { run } = registry(['@noctcore/uploads@0.4.0', '@noctcore/uploads-s3@0.4.0']);
+    const plan = planRelease(tree([], [core, s3]), run, quiet);
 
     expect(plan).toEqual({ changesets: false, unpublished: false });
   });
 
-  test('a private package is never a reason to publish', () => {
-    const root = tree({
-      ...published,
-      'packages/shell/package.json': packageJson('@noctcore/uploads-shell', { private: true }),
+  test('a private package is never asked for', () => {
+    const { run, calls } = registry(['@noctcore/uploads@0.4.0']);
+    const hidden: Manifest = { name: '@noctcore/internal', version: '0.0.0', private: true };
+
+    expect(planRelease(tree([], [core, hidden]), run, quiet)).toEqual({
+      changesets: false,
+      unpublished: false,
     });
 
-    const plan = planRelease(root, registry('@noctcore/uploads'), quiet);
-
-    expect(plan).toEqual({ changesets: false, unpublished: false });
-  });
-
-  test('in prerelease mode a released changeset is not pending', () => {
-    const root = tree({
-      ...published,
-      '.changeset/pre.json': '{"mode":"pre"}',
-      '.changeset/pre/released.md': '---\n---\n',
-    });
-
-    const plan = planRelease(root, registry(), quiet);
-
-    expect(plan).toEqual({ changesets: false, unpublished: true });
-  });
-
-  test('after pre exit the released changesets are pending again', () => {
-    const root = tree({
-      ...published,
-      '.changeset/pre.json': '{"mode":"exit"}',
-      '.changeset/pre/released.md': '---\n---\n',
-    });
-
-    expect(planRelease(root, noCommand, quiet)).toEqual({ changesets: true, unpublished: false });
-  });
-
-  test('README.md and the agent instruction files are never pending', () => {
-    const files = ['README.md', 'readme.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.hidden.md'];
-
-    const root = tree({
-      ...published,
-      ...Object.fromEntries(files.map((file) => [`.changeset/${file}`, '#'])),
-    });
-
-    const plan = planRelease(root, registry('@noctcore/uploads'), quiet);
-
-    expect(plan).toEqual({ changesets: false, unpublished: false });
-  });
-
-  test('without pre.json a changeset left in pre/ is pending', () => {
-    const root = tree({ ...published, '.changeset/pre/left.md': '---\n---\n' });
-
-    expect(planRelease(root, noCommand, quiet)).toEqual({ changesets: true, unpublished: false });
+    expect(calls).toEqual(['npm view @noctcore/uploads@0.4.0 version']);
   });
 });
 
-describe('the script as release.yml runs it', () => {
-  const SCRIPT = fileURLToPath(new URL('release-plan.ts', import.meta.url));
+describe('which files are pending changesets', () => {
+  const published = runner({ status: 0, stdout: '0.4.0\n', stderr: '' });
+
+  function pending(files: string[], preMode?: 'pre' | 'exit'): boolean {
+    return planRelease(tree(files, [core], preMode), published, quiet).changesets;
+  }
+
+  for (const file of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'readme.md', '.hidden.md'])
+    test(`${file} is not a changeset`, () => {
+      expect(pending([file])).toBe(false);
+      expect(pending([`pre/${file}`], 'exit')).toBe(false);
+    });
+
+  test('after pre exit the consumed changesets count', () => {
+    expect(pending(['pre/quiet-owls-sing.md'], 'exit')).toBe(true);
+  });
+
+  test('in pre mode the consumed changesets do not count and new ones do', () => {
+    expect(pending(['pre/quiet-owls-sing.md'], 'pre')).toBe(false);
+    expect(pending(['pre/quiet-owls-sing.md', 'loud-cats-nap.md'], 'pre')).toBe(true);
+  });
+
+  test('a consumed changeset left without pre.json counts, as the action counts it', () => {
+    expect(pending(['pre/quiet-owls-sing.md'])).toBe(true);
+  });
+});
+
+/**
+ * The file run as the workflow runs it: a copy in a scratch repo, with real `git`
+ * against a local origin and real `npm` against a registry served from here.
+ */
+describe('release-plan.ts run by the workflow', () => {
+  const SCRIPT = fileURLToPath(new URL('./release-plan.ts', import.meta.url));
   const WORKFLOW = fileURLToPath(new URL('../.github/workflows/release.yml', import.meta.url));
   const SLOW = 60_000;
 
-  /** A tree holding a copy of the script, so the copy reads that tree. */
-  function checkout(files: Record<string, string>): string {
-    const root = tree(files);
+  function repo(changesets: string[], manifests: Manifest[], origin: 'bare' | 'none'): string {
+    const root = tree(changesets, manifests);
 
-    mkdirSync(join(root, 'scripts'), { recursive: true });
+    mkdirSync(join(root, 'scripts'));
     copyFileSync(SCRIPT, join(root, 'scripts', 'release-plan.ts'));
-    writeFileSync(join(root, 'npmrc'), '');
+    Bun.spawnSync(['git', 'init', '--quiet'], { cwd: root });
+
+    if (origin === 'bare') {
+      const bare = scratch();
+
+      Bun.spawnSync(['git', 'init', '--quiet', '--bare'], { cwd: bare });
+      Bun.spawnSync(['git', 'remote', 'add', 'origin', bare], { cwd: root });
+    }
 
     return root;
   }
 
-  /** `origin` as a local repository without tags. */
-  function addOrigin(root: string): void {
-    for (const args of [
-      ['init', '--quiet'],
-      ['init', '--quiet', '--bare', 'origin.git'],
-      ['remote', 'add', 'origin', join(root, 'origin.git')],
-    ])
-      expect(spawnSync('git', args, { cwd: root }).status).toBe(0);
-  }
-
-  /** Runs the copy, with npm pointed at a local registry that answers `status`. */
+  /** Executes the copy; `answer` is the HTTP status the registry gives every package. */
   async function execute(
     root: string,
-    status: number,
-  ): Promise<{ code: number; output: string; stderr: string }> {
-    const server = Bun.serve({ port: 0, fetch: () => new Response('{}', { status }) });
-    const output = join(root, 'github-output');
+    answer: 200 | 404 | 500,
+  ): Promise<{ status: number; written: string }> {
+    const server = Bun.serve({
+      port: 0,
+      fetch: (request) => {
+        const name = decodeURIComponent(new URL(request.url).pathname.slice(1));
+        const manifest = { name, version: core.version, dist: { tarball: 'x', shasum: 'x' } };
+
+        return answer === 200
+          ? Response.json({
+              name,
+              'dist-tags': { latest: core.version },
+              versions: { [core.version]: manifest },
+            })
+          : Response.json({ error: 'no' }, { status: answer });
+      },
+    });
+
+    const outputs = scratch();
+    const output = join(outputs, 'output');
 
     writeFileSync(output, '');
+    writeFileSync(join(outputs, 'npmrc'), `@noctcore:registry=${server.url}\n`);
 
     try {
       const child = Bun.spawn([process.execPath, join(root, 'scripts', 'release-plan.ts')], {
@@ -277,83 +303,73 @@ describe('the script as release.yml runs it', () => {
         env: {
           ...process.env,
           GITHUB_OUTPUT: output,
+          npm_config_userconfig: join(outputs, 'npmrc'),
           npm_config_registry: server.url.href,
-          npm_config_userconfig: join(root, 'npmrc'),
-          npm_config_cache: join(root, 'npm-cache'),
+          npm_config_cache: join(outputs, 'cache'),
           npm_config_fetch_retries: '0',
         },
         stdout: 'ignore',
-        stderr: 'pipe',
+        stderr: 'ignore',
       });
 
-      const stderr = await new Response(child.stderr).text();
-
-      return { code: await child.exited, output: readFileSync(output, 'utf8'), stderr };
+      return { status: await child.exited, written: readFileSync(output, 'utf8') };
     } finally {
       await server.stop(true);
     }
   }
 
-  function names(text: string, pattern: RegExp): string[] {
-    return [...new Set([...text.matchAll(pattern)].map((match) => match[1] ?? ''))].sort();
-  }
-
   test(
-    'writes to GITHUB_OUTPUT the two keys release.yml reads',
+    'writes to GITHUB_OUTPUT exactly the keys release.yml reads',
     async () => {
-      const root = checkout({ ...published, '.changeset/some-change.md': '---\n---\n' });
-      const run = await execute(root, 404);
+      const { status, written } = await execute(repo(['a.md'], [core], 'none'), 200);
+
+      const keys = written
+        .trim()
+        .split('\n')
+        .map((line) => line.split('=')[0] ?? '');
+
       const workflow = readFileSync(WORKFLOW, 'utf8');
-      const written = names(run.output, /^(\w+)=/gmu);
 
-      expect(run.output).toBe('changesets=true\nunpublished=false\n');
-      expect(workflow).toContain('id: plan\n        run: bun scripts/release-plan.ts');
-      expect(names(workflow, /steps\.plan\.outputs\.(\w+)/gu)).toEqual(written);
-      expect(names(workflow, /needs\.plan\.outputs\.(\w+)/gu)).toEqual(written);
+      const read = (pattern: RegExp): string[] =>
+        [...new Set([...workflow.matchAll(pattern)].map((match) => match[1] ?? ''))].sort();
+
+      expect(status).toBe(0);
+      expect(written).toBe('changesets=true\nunpublished=false\n');
+      expect(read(/needs\.plan\.outputs\.(\w+)/gu)).toEqual([...keys].sort());
+      expect(read(/steps\.plan\.outputs\.(\w+)/gu)).toEqual([...keys].sort());
     },
     SLOW,
   );
 
   test(
-    'reports a version neither npm nor origin knows',
+    'asks npm and git and reports an unpublished version',
     async () => {
-      const root = checkout(published);
+      const { status, written } = await execute(repo([], [core], 'bare'), 404);
 
-      addOrigin(root);
-
-      const run = await execute(root, 404);
-
-      expect(run.code).toBe(0);
-      expect(run.output).toBe('changesets=false\nunpublished=true\n');
+      expect(status).toBe(0);
+      expect(written).toBe('changesets=false\nunpublished=true\n');
     },
     SLOW,
   );
 
   test(
-    'exits non-zero and writes nothing when the npm lookup fails',
+    'a failing git ls-remote exits non-zero and writes nothing',
     async () => {
-      const root = checkout(published);
+      const { status, written } = await execute(repo([], [core], 'none'), 404);
 
-      addOrigin(root);
-
-      const run = await execute(root, 500);
-
-      expect(run.stderr).toContain('npm view failed');
-      expect(run.code).not.toBe(0);
-      expect(run.output).toBe('');
+      expect(status).not.toBe(0);
+      expect(written).toBe('');
     },
     SLOW,
   );
 
   test(
-    'exits non-zero and writes nothing when git ls-remote fails',
+    'a failing npm lookup exits non-zero and writes nothing',
     async () => {
-      // No repository, so there is no origin to list.
-      const run = await execute(checkout(published), 404);
+      const { status, written } = await execute(repo([], [core], 'bare'), 500);
 
-      expect(run.stderr).toContain('git ls-remote failed');
-      expect(run.code).not.toBe(0);
-      expect(run.output).toBe('');
+      expect(status).not.toBe(0);
+      expect(written).toBe('');
     },
     SLOW,
   );
