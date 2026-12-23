@@ -99,6 +99,11 @@ jobs:
         with:
           bun-version: 1.4.2
           no-cache: true # no bun binary cache is restored into a release job
+      # The version step runs `harness` and `changeset` under Node.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - run: bun install --frozen-lockfile
       - name: Create or update the Version Packages PR
         id: changesets
