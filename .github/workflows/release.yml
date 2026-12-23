@@ -11,7 +11,8 @@ name: release
 #            needs no approval, so every push to main that updates the PR runs
 #            unattended.
 #   publish  Runs when no changesets are pending and a version is not on npm yet (the
-#            push that merged the Version Packages PR), or on a manual run from main.
+#            push that merged the Version Packages PR), or on a manual run from main
+#            with none pending.
 #            It carries `environment: release`: the run stops until the environment's
 #            required reviewer approves, then builds, tests, publishes and creates the
 #            GitHub release. A push with nothing to publish skips this job, so nobody
@@ -146,6 +147,7 @@ jobs:
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false # no npm cache is restored either
       - name: Require npm with trusted publishing support
         run: |
           npm --version
