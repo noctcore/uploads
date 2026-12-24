@@ -15,7 +15,9 @@ publishing (GitHub OIDC), so there is no npm token anywhere, and every version c
    writes the package CHANGELOGs, records the version in `changelog/releases.json` and rewrites the
    root `CHANGELOG.md`, then refreshes `bun.lock`. The PR shows the exact notes.
 3. **Review the Version Packages PR.** Check the version and the changelog text. Edit a changeset on
-   `main` if the wording is wrong, and the PR updates itself.
+   `main` if the wording is wrong, and the PR updates itself. Ignore the PR text that says to
+   publish to npm yourself or to set up the action: publishing happens in the `publish` job, after
+   the approval.
 4. **Merging the Version Packages PR publishes, after an approval.** With no changesets pending and
    a version that npm does not have, the `publish` job starts and waits for the `release`
    environment's required reviewer (see [The release approval](#the-release-approval)). Once
@@ -28,7 +30,8 @@ publishing (GitHub OIDC), so there is no npm token anywhere, and every version c
 If a publish was rejected, stopped part way or left no GitHub release, see [Recovery](#recovery).
 
 The release jobs run only on `main`. Never run `npm publish` by hand for a real version and never
-push release tags by hand.
+push release tags by hand, with one exception: a version that is on npm but lacks its tags (see
+[Recovery](#recovery)).
 
 ## The release approval
 
@@ -56,7 +59,7 @@ the initial run; after that the run cannot be re-run, and if a manual run no lon
 (inferred, npm's docs do not say what a late publish of an older version does here).
 
 - **A publish was rejected, or failed before any package was published:** re-run the original run
-  and approve `publish`. With no changeset on `main` since, a manual run from `main` does the same.
+  and approve `publish`. With nothing merged since, a manual run from `main` does the same.
   Once a new changeset has landed, a manual run only updates the Version Packages PR.
 - **A queued run was cancelled because a newer push replaced it,** and it was the one that had a
   version to publish: re-run it, as for a rejected one. The `plan` job of a run that sees pending
@@ -65,6 +68,35 @@ the initial run; after that the run cannot be re-run, and if a manual run no lon
   has moved, it would build the remaining packages from another commit under the same version and
   tag them there. The re-run publishes the rest (`changeset publish` skips what is on npm) and
   creates the GitHub release.
+- **A dependency update (or any PR with no changeset) was merged after a partial or rejected
+  publish:** the push starts a new `publish` run on the newer commit. Reject it and re-run the
+  original run.
+- **Everything is on npm but tags are missing** (and with them, usually, the GitHub release): a
+  re-run of the original run ends green and creates neither, and a manual run, when the
+  `@noctcore/uploads` tag is one of the missing ones, fails with "the publish run did not finish, so
+  the tags and the release need a person". Tag the commit of the run that published (the run's page
+  shows it; for a normal release it is the merge commit of the Version Packages PR). Fill in the two
+  values, create only the tags that are missing (`git tag` refuses one that exists; stop if an
+  existing one points at another commit), push them, and create the release from that commit:
+
+  ```sh
+  sha=COMMIT_OF_THE_PUBLISH_RUN
+  version=VERSION
+  git fetch origin --tags
+  for pkg in uploads uploads-s3 uploads-redis uploads-nestjs; do
+    git tag -a "@noctcore/$pkg@$version" "$sha" -m "@noctcore/$pkg@$version"
+  done
+  for pkg in uploads uploads-s3 uploads-redis uploads-nestjs; do
+    git push origin "refs/tags/@noctcore/$pkg@$version"
+  done
+  git switch --detach "$sha"
+  bun install --frozen-lockfile
+  bun run release-notes release --recover
+  git switch main
+  ```
+
+  The last step needs `gh auth login`. It marks the release as "Latest", so if a newer release
+  already exists, set that one back to "Latest" on GitHub.
 - **Everything is published but the GitHub release is missing:** run the workflow by hand from
   `main` and approve `publish`. It creates the release when the `@noctcore/uploads@<version>` tag
   exists, and does nothing when the release is already there. With a changeset pending on `main` a
@@ -93,13 +125,22 @@ days. The four packages are one fixed group and publish together, so do each ste
 (`npx npm@12` because `npm trust` needs a newer npm than Node 22 ships; log in with 2FA):
 
 1. Right after the merge, delete the connection that has no environment on every package. From then
-   on a publish fails until step 2 is done, which is the safe side.
+   on a publish fails until step 2 is done, which is the safe side. List the connections first:
 
    ```sh
    for pkg in uploads uploads-s3 uploads-redis uploads-nestjs; do
      npx npm@12 trust list "@noctcore/$pkg"
-     npx npm@12 trust revoke "@noctcore/$pkg" --id=<id of the entry with no environment>
    done
+   ```
+
+   Each package has its own id. Replace each placeholder with the id that the list shows for that
+   package's entry with no environment:
+
+   ```sh
+   npx npm@12 trust revoke @noctcore/uploads --id=ID_FOR_UPLOADS
+   npx npm@12 trust revoke @noctcore/uploads-s3 --id=ID_FOR_UPLOADS_S3
+   npx npm@12 trust revoke @noctcore/uploads-redis --id=ID_FOR_UPLOADS_REDIS
+   npx npm@12 trust revoke @noctcore/uploads-nestjs --id=ID_FOR_UPLOADS_NESTJS
    ```
 
 2. When the `publish` run is waiting for approval, and not before, add the connection bound to
@@ -142,10 +183,12 @@ package's first changeset. Today all four packages are publishable: `@noctcore/u
 2. Copy the settings of `noctcore/auth`:
    - the `main` ruleset: pull request required, the required checks
      `build · lint · typecheck · package shape`, `test`, `test · windows`,
-     `integration · rustfs · s3rver · clamd · redis` and `changeset status`, no force push, no
+     `integration · rustfs · s3rver · clamd · redis`, `changeset status`,
+     `codeql · javascript-typescript`, `dependency review` and `peers · floor`, no force push, no
      deletion;
    - Actions: "Allow GitHub Actions to create and approve pull requests" on (the Version Packages
-     PR), and workflow permissions read-only by default (each workflow asks for what it needs);
+     PR). The default workflow permissions are `write` today; every workflow sets its own
+     `permissions`, so none depends on that default;
    - private vulnerability reporting, Dependabot alerts and security updates, secret scanning and
      push protection on; Discussions as on auth.
 3. Create the labels the workflows and templates use (the labeler never creates one):
@@ -196,8 +239,19 @@ first, then the workflow publishes 0.1.0. There are four packages: `@noctcore/up
 
 - Merge the Version Packages PR, then approve the `publish` run waiting on the `release`
   environment. Nothing else publishes.
-- Moving dist-tags needs an interactive npm login with 2FA (trusted publishing only covers
-  `npm publish`).
+- Moving dist-tags needs an interactive npm login with 2FA. npm can let a trusted publisher run
+  `npm dist-tag` too (the "Allow npm dist-tag" option, off by default); ours do not allow it.
+
+## Prereleases
+
+1. Run `bun run changeset pre enter rc` and merge the result into `main` through a PR. The Version
+   Packages PR then carries `x.y.z-rc.0`, and each further round of changesets the next `rc`.
+2. Merging it publishes after the usual approval, under the `rc` dist-tag. The GitHub release is
+   marked as a prerelease and not as "Latest".
+3. The `next` dist-tag is moved by hand, for each of the four packages:
+   `npm dist-tag add @noctcore/uploads@VERSION next`.
+4. To leave, run `bun run changeset pre exit` and merge that. The next Version Packages PR releases
+   the stable version.
 
 ## The R2 probe
 
@@ -208,15 +262,16 @@ upload. It is the same code CI runs against RustFS (`packages/uploads-s3/scripts
 
 1. In the Cloudflare dashboard, create an empty R2 bucket for the probe only (for example
    `uploads-probe`), and an R2 API token with "Object Read & Write" on that bucket alone. Note the
-   account id, the access key id and the secret access key.
+   account id, the access key id and the secret access key; they replace `ACCOUNT_ID`,
+   `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` below.
 2. From the repository root, after `bun install` and `bun run build`:
 
    ```sh
    PROBE_PROFILE=r2 \
-   PROBE_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com \
+   PROBE_ENDPOINT=https://ACCOUNT_ID.r2.cloudflarestorage.com \
    PROBE_BUCKET=uploads-probe \
-   PROBE_ACCESS_KEY_ID=<access key id> \
-   PROBE_SECRET_ACCESS_KEY=<secret access key> \
+   PROBE_ACCESS_KEY_ID=ACCESS_KEY_ID \
+   PROBE_SECRET_ACCESS_KEY=SECRET_ACCESS_KEY \
    bun run --filter @noctcore/uploads-s3 probe
    ```
 
