@@ -406,6 +406,7 @@ interface Job {
   needs?: string;
   environment?: unknown;
   permissions?: unknown;
+  outputs?: unknown;
   steps: { id?: string; run?: string }[];
 }
 
@@ -446,6 +447,13 @@ describe('release.yml guards the approval', () => {
       "needs.plan.outputs.changesets == 'false' && " +
         "(needs.plan.outputs.unpublished == 'true' || github.event_name == 'workflow_dispatch')",
     );
+  });
+
+  test('each plan output is the step output of the same name', () => {
+    expect(plan?.outputs).toEqual({
+      changesets: '${{ steps.plan.outputs.changesets }}',
+      unpublished: '${{ steps.plan.outputs.unpublished }}',
+    });
   });
 
   test('the plan step runs this script', () => {

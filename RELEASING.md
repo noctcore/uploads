@@ -49,32 +49,34 @@ published when its `<name>@<version>` tag is on origin.
 ## Recovery
 
 "Re-run the original run" means its own page under Actions. A re-run plans at that run's commit, so
-it publishes that commit's version after later merges. **Never re-run an old publish once a newer
-version is out:** it may move the `latest` tag back (inferred, npm's docs do not say what a late
-publish of an older version does here).
+it publishes that commit's version after later merges. GitHub allows a re-run up to 30 days after
+the initial run; after that the run cannot be re-run, and if a manual run no longer reaches
+`publish`, that version stays unpublished until the next Version Packages PR releases a newer one.
+**Never re-run an old publish once a newer version is out:** it may move the `latest` tag back
+(inferred, npm's docs do not say what a late publish of an older version does here).
 
-- **A publish was rejected, or failed before any package was published:** re-run the original run and
-  approve `publish`. With no changeset on `main` since, a manual run from `main` does the same. Once
-  a new changeset has landed, a manual run only updates the Version Packages PR.
+- **A publish was rejected, or failed before any package was published:** re-run the original run
+  and approve `publish`. With no changeset on `main` since, a manual run from `main` does the same.
+  Once a new changeset has landed, a manual run only updates the Version Packages PR.
 - **A queued run was cancelled because a newer push replaced it,** and it was the one that had a
   version to publish: re-run it, as for a rejected one. The `plan` job of a run that sees pending
   changesets and an unpublished version prints a warning that says so.
-- **A publish stopped part way:** re-run the original run. Do not start a manual run: when `main` has
-  moved, it would build the remaining packages from another commit under the same version and tag
-  them there. The re-run publishes the rest (`changeset publish` skips what is on npm) and creates
-  the GitHub release.
-- **Everything is published but the GitHub release is missing:** run the workflow by hand from `main`
-  and approve `publish`. It creates the release when the `@noctcore/uploads@<version>` tag exists,
-  and does nothing when the release is already there. With a changeset pending on `main` a manual run
-  does not get there: on an up to date `main` with the tags fetched, run `bun install` and then
-  `bun run release-notes release --recover` (needs `gh auth login`).
+- **A publish stopped part way:** re-run the original run. Do not start a manual run: when `main`
+  has moved, it would build the remaining packages from another commit under the same version and
+  tag them there. The re-run publishes the rest (`changeset publish` skips what is on npm) and
+  creates the GitHub release.
+- **Everything is published but the GitHub release is missing:** run the workflow by hand from
+  `main` and approve `publish`. It creates the release when the `@noctcore/uploads@<version>` tag
+  exists, and does nothing when the release is already there. With a changeset pending on `main` a
+  manual run does not get there: on an up to date `main` with the tags fetched, run `bun install`
+  and then `bun run release-notes release --recover` (needs `gh auth login`).
 
 ## npm
 
-Publishing uses npm trusted publishing (OIDC). There is no npm token in this repository. Each package
-needs a trusted publisher on npmjs.com: repository `noctcore/uploads`, workflow `release.yml`,
-environment `release`. A new package name has to exist on npm before a trusted publisher can be
-added, so its first version is a placeholder publish (see
+Publishing uses npm trusted publishing (OIDC). There is no npm token in this repository. Each
+package needs a trusted publisher on npmjs.com: repository `noctcore/uploads`, workflow
+`release.yml`, environment `release`. A new package name has to exist on npm before a trusted
+publisher can be added, so its first version is a placeholder publish (see
 [Once, for the first publish](#once-for-the-first-publish)).
 
 ### Owner steps: bind the trusted publishers to `release`
@@ -105,7 +107,8 @@ days. The four packages are one fixed group and publish together, so do each ste
 
    ```sh
    for pkg in uploads uploads-s3 uploads-redis uploads-nestjs; do
-     npx npm@12 trust github "@noctcore/$pkg" --repo noctcore/uploads --file release.yml --environment release --allow-publish
+     npx npm@12 trust github "@noctcore/$pkg" --repo noctcore/uploads --file release.yml \
+       --environment release --allow-publish
    done
    ```
 
@@ -153,8 +156,8 @@ package's first changeset. Today all four packages are publishable: `@noctcore/u
 
 npm only lets you register a trusted publisher on a package that exists, so each name is created
 first, then the workflow publishes 0.1.0. There are four packages: `@noctcore/uploads`,
-`@noctcore/uploads-s3`, `@noctcore/uploads-redis` and `@noctcore/uploads-nestjs`. Repeat steps 1 to 3
-for each.
+`@noctcore/uploads-s3`, `@noctcore/uploads-redis` and `@noctcore/uploads-nestjs`. Repeat steps 1 to
+3 for each.
 
 1. Create the package with a placeholder, from a clean directory outside the repository, logged in
    with 2FA (shown for `uploads`; change the name for the others):
@@ -173,7 +176,8 @@ for each.
    `release`, direct `npm publish` allowed) or from the command line:
 
    ```sh
-   npx npm@12 trust github @noctcore/uploads --repo noctcore/uploads --file release.yml --environment release --allow-publish
+   npx npm@12 trust github @noctcore/uploads --repo noctcore/uploads --file release.yml \
+     --environment release --allow-publish
    ```
 
    Then approve the run: a connection that no publish has used expires after 2 days, and an expired
