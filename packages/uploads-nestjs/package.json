@@ -69,7 +69,7 @@
     "@nestjs/common": "12.5.1",
     "@nestjs/core": "12.5.1",
     "@nestjs/platform-express": "12.5.1",
-    "@nestjs/testing": "12.7.0",
+    "@nestjs/testing": "12.7.2",
     "@noctcore/jobs": "0.1.0",
     "@types/express": "5.0.6",
     "@types/node": "^22.20.8",

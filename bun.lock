@@ -48,7 +48,7 @@
         "rxjs": "7.8.2",
       },
       "devDependencies": {
-        "@nestjs/testing": "12.7.0",
+        "@nestjs/testing": "12.7.2",
         "@types/node": "22.20.8",
         "@types/supertest": "7.2.1",
         "supertest": "7.3.2",
@@ -77,7 +77,7 @@
         "@nestjs/common": "12.5.1",
         "@nestjs/core": "12.5.1",
         "@nestjs/platform-express": "12.5.1",
-        "@nestjs/testing": "12.7.0",
+        "@nestjs/testing": "12.7.2",
         "@noctcore/jobs": "0.1.0",
         "@types/express": "5.0.6",
         "@types/node": "^22.20.8",
@@ -522,7 +522,7 @@
 
     "@nestjs/platform-express": ["@nestjs/platform-express@12.5.1", "", { "dependencies": { "cors": "2.8.6", "express": "5.3.0", "multer": "2.5.0", "path-to-regexp": "8.4.2", "tslib": "2.9.1" }, "peerDependencies": { "@nestjs/common": "^12.0.0", "@nestjs/core": "^12.0.0", "rxjs": "^7.1.0" } }, "sha512-pl/ZPErFFsWRaqcKlbQQyME5Zup9GmdBYDy4Vqh0NHoe2LEz0au78OMDNFytuHx2VDvxn6oBiFYigKXrS9embg=="],
 
-    "@nestjs/testing": ["@nestjs/testing@12.7.0", "", { "dependencies": { "tslib": "2.9.1" }, "peerDependencies": { "@nestjs/common": "^12.0.0", "@nestjs/core": "^12.0.0", "@nestjs/microservices": "^12.0.0", "@nestjs/platform-express": "^12.0.0" }, "optionalPeers": ["@nestjs/microservices", "@nestjs/platform-express"] }, "sha512-B1IAjzzyNY11QUe1R8mKdGCYRm9M/ZNjycbXFAx5cC8RYNQ66S6vviESwpi5/8mGBR+1VCQQTLt+p6OQuKu4sQ=="],
+    "@nestjs/testing": ["@nestjs/testing@12.7.2", "", { "dependencies": { "tslib": "2.9.1" }, "peerDependencies": { "@nestjs/common": "^12.0.0", "@nestjs/core": "^12.0.0", "@nestjs/microservices": "^12.0.0", "@nestjs/platform-express": "^12.0.0" }, "optionalPeers": ["@nestjs/microservices", "@nestjs/platform-express"] }, "sha512-GvgVXGAomtRfRr1P+LD45LYNigUxsrbAQ1jY6i6qHRlJzgDkFFzeSWCHkYa9fzkQPmo1ueVUMLExaNWHCriqdg=="],
 
     "@noble/hashes": ["@noble/hashes@1.8.0", "", {}, "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A=="],
 
