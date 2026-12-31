@@ -39,12 +39,12 @@
     "@arethetypeswrong/cli": "0.18.6",
     "@changesets/cli": "^3.2.0",
     "@eslint/js": "^10.0.0",
-    "@noctcore/eslint-plugin-async-safety": "^1.0.2",
-    "@noctcore/eslint-plugin-code-quality": "^1.1.0",
-    "@noctcore/eslint-plugin-contracts": "^1.2.2",
-    "@noctcore/eslint-plugin-monorepo": "^1.0.2",
-    "@noctcore/eslint-plugin-observability": "^1.2.0",
-    "@noctcore/eslint-plugin-security": "^1.3.0",
+    "@noctcore/eslint-plugin-async-safety": "^1.0.3",
+    "@noctcore/eslint-plugin-code-quality": "^1.1.1",
+    "@noctcore/eslint-plugin-contracts": "^1.3.0",
+    "@noctcore/eslint-plugin-monorepo": "^1.0.3",
+    "@noctcore/eslint-plugin-observability": "^1.2.1",
+    "@noctcore/eslint-plugin-security": "^1.3.1",
     "@noctcore/harness": "^0.12.0",
     "@stylistic/eslint-plugin": "^5.10.0",
     "@types/node": "22.20.8",
@@ -52,6 +52,6 @@
     "prettier": "^3.10.3",
     "publint": "0.3.25",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   }
 }
